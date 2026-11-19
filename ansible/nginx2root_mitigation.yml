@@ -18,6 +18,9 @@
 #   change the commented `http2 off;` lines back to `http2 on;` by hand, and restart nginx.
 #   Delete /etc/modprobe.d/nginx2root-sctp.conf once the kernel SCTP fix ships.
 #
+# Detection (auditd exec rule, persistent journal) is permanent and lives in
+# roles/security_baseline. Don't delete it when you revert this playbook.
+#
 # Usage:
 #   ansible-playbook -i inventories/manual nginx2root_mitigation.yml
 #   ansible-playbook -i inventories/manual nginx2root_mitigation.yml --tags sctp

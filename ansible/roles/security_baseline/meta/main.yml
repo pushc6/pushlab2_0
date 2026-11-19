@@ -1,0 +1,16 @@
+---
+galaxy_info:
+  author: Infrastructure Team
+  description: Permanent detection hardening (nginx worker exec auditing, persistent journal)
+  company: Homelab
+  license: MIT
+  min_ansible_version: "2.15"
+  platforms:
+    - name: EL
+      versions: ["9", "10"]
+  galaxy_tags:
+    - security
+    - auditd
+    - journald
+
+dependencies: []

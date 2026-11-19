@@ -1,0 +1,25 @@
+---
+- name: Look up nginx worker user
+  ansible.builtin.getent:
+    database: passwd
+    key: "{{ security_baseline_nginx_user }}"
+    fail_key: false
+
+- name: Check for augenrules
+  ansible.builtin.stat:
+    path: /usr/sbin/augenrules
+  register: security_baseline_augenrules
+
+- name: Install nginx worker exec audit rule
+  ansible.builtin.template:
+    src: nginx-worker-exec.rules.j2
+    dest: /etc/audit/rules.d/50-nginx-worker-exec.rules
+    owner: root
+    group: root
+    mode: "0600"
+  vars:
+    security_baseline_nginx_uid: "{{ ansible_facts.getent_passwd[security_baseline_nginx_user][1] }}"
+  when:
+    - ansible_facts.getent_passwd[security_baseline_nginx_user] is not none
+    - security_baseline_augenrules.stat.exists
+  notify: Load audit rules

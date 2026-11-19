@@ -1,0 +1,21 @@
+---
+argument_specs:
+  main:
+    short_description: Permanent detection hardening for internet-facing hosts
+    options:
+      security_baseline_nginx_exec_audit:
+        type: bool
+        default: true
+        description: Install an auditd rule logging every execve by the nginx worker user.
+      security_baseline_nginx_user:
+        type: str
+        default: nginx
+        description: Account the nginx workers run as.
+      security_baseline_persistent_journal:
+        type: bool
+        default: true
+        description: Store the systemd journal on disk (Storage=persistent).
+      security_baseline_journal_max_use:
+        type: str
+        default: "1G"
+        description: SystemMaxUse cap for the persistent journal.
