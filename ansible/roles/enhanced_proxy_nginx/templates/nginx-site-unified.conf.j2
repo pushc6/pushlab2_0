@@ -8,7 +8,14 @@
 
 server {
     listen 443 ssl;
+{% if enhanced_proxy_nginx_http2_enabled | bool %}
     http2 on;
+{% else %}
+    # SECURITY NGINX2ROOT: HTTP/2 disabled 2026-11-18 for CVE-2026-123007 + CVE-2026-123633 (unauth RCE, nginx 1.9.5-1.31.8).
+    # Fixed in nginx 1.31.9. Re-enable (http2 on;) only once `nginx -v` reports >= 1.31.9 or a vendor backport of the fix is installed.
+    # Ref: https://xint.io/blog/nginx2root-remote-code-execution
+    http2 off;
+{% endif %}
     server_name {{ item.domain }};
     
     # SSL Configuration

@@ -1,0 +1,127 @@
+---
+# SECURITY NGINX2ROOT mitigation (2026-11-18)
+# Ref: https://xint.io/blog/nginx2root-remote-code-execution
+#
+# CVE-2026-123007 / CVE-2026-123633: unauthenticated RCE in nginx HTTP/2
+# (all releases 1.9.5-1.31.8). Fixed in nginx 1.31.9.
+# The chain to root uses a Linux kernel SCTP use-after-free, which has no fix yet.
+#
+# This playbook:
+#   1. Blocks the SCTP kernel module on every host (all:!opnsense).
+#   2. Turns off HTTP/2 in every vhost that nginx loads on the proxies,
+#      including the hand-managed ones the enhanced_proxy_nginx role doesn't own.
+#      Each change gets a NGINX2ROOT comment.
+#
+# Find what is still mitigated:  grep -rn NGINX2ROOT /etc/nginx /etc/modprobe.d
+# REVERT: when `nginx -v` reports >= 1.31.9 (or a vendor backport is installed),
+#   set enhanced_proxy_nginx_http2_enabled / oauth2_proxy_nginx_http2_enabled to true,
+#   change the commented `http2 off;` lines back to `http2 on;` by hand, and restart nginx.
+#   Delete /etc/modprobe.d/nginx2root-sctp.conf once the kernel SCTP fix ships.
+#
+# Usage:
+#   ansible-playbook -i inventories/manual nginx2root_mitigation.yml
+#   ansible-playbook -i inventories/manual nginx2root_mitigation.yml --tags sctp
+
+- name: NGINX2ROOT - block SCTP kernel module
+  hosts: all:!opnsense
+  become: true
+  gather_facts: false
+  tags: ["nginx2root", "sctp", "security"]
+  tasks:
+    - name: Install modprobe rule blocking sctp
+      ansible.builtin.copy:
+        dest: /etc/modprobe.d/nginx2root-sctp.conf
+        owner: root
+        group: root
+        mode: "0644"
+        content: |
+          # SECURITY NGINX2ROOT: block SCTP. A kernel UAF here lets nginx RCE escalate to root (no kernel fix as of 2026-11-18).
+          # Remove once the running kernel includes the SCTP fix. Ref: https://xint.io/blog/nginx2root-remote-code-execution
+          install sctp /bin/false
+          install sctp_diag /bin/false
+
+    - name: Check whether sctp is already loaded
+      ansible.builtin.command: grep -q '^sctp ' /proc/modules
+      register: nginx2root_sctp_loaded
+      changed_when: false
+      failed_when: false
+
+    - name: Warn if sctp is loaded (the modprobe rule cannot unload it)
+      ansible.builtin.debug:
+        msg: "WARNING: sctp is loaded on {{ inventory_hostname }}. Reboot or rmmod it to finish the mitigation."
+      when: nginx2root_sctp_loaded.rc == 0
+
+- name: NGINX2ROOT - disable HTTP/2 on nginx proxies
+  hosts: reverse_proxies:rangernet-vps
+  become: true
+  gather_facts: false
+  serial: 1
+  tags: ["nginx2root", "http2", "security"]
+  vars:
+    nginx2root_c1: "# SECURITY NGINX2ROOT: HTTP/2 disabled 2026-11-18 for CVE-2026-123007 + CVE-2026-123633 (unauth RCE, nginx 1.9.5-1.31.8)."
+    nginx2root_c2: "# Fixed in nginx 1.31.9. Re-enable (http2 on;) only once `nginx -v` reports >= 1.31.9 or a vendor backport of the fix is installed."
+    nginx2root_c3: "# Ref: https://xint.io/blog/nginx2root-remote-code-execution"
+    nginx2root_backup: /root/nginx-backup-nginx2root-20261118.tgz
+  tasks:
+    - name: Back up /etc/nginx once
+      ansible.builtin.command: tar czf {{ nginx2root_backup }} /etc/nginx  # noqa: command-instead-of-module
+      args:
+        creates: "{{ nginx2root_backup }}"
+
+    - name: Find loaded config files that still enable HTTP/2
+      ansible.builtin.shell: |
+        set -o pipefail
+        nginx -T 2>/dev/null \
+          | awk '/^# configuration file /{f=$4; sub(/:$/,"",f)} /^[[:space:]]*(http2[[:space:]]+on|listen[^#]*[[:space:]]http2)/{print f}' \
+          | sort -u | xargs -r readlink -f
+      args:
+        executable: /bin/bash
+      register: nginx2root_files
+      changed_when: false
+
+    - name: Replace 'http2 on;' with commented 'http2 off;'
+      ansible.builtin.replace:
+        path: "{{ item }}"
+        regexp: '^([ \t]*)http2[ \t]+on;'
+        replace: '\g<1>{{ nginx2root_c1 }}\n\g<1>{{ nginx2root_c2 }}\n\g<1>{{ nginx2root_c3 }}\n\g<1>http2 off;'
+      loop: "{{ nginx2root_files.stdout_lines }}"
+      register: nginx2root_edit_on
+
+    - name: Strip 'http2' from listen directives (nginx < 1.25.1 syntax)
+      ansible.builtin.replace:
+        path: "{{ item }}"
+        regexp: '^([ \t]*)(listen[^;#\n]*)[ \t]http2([^;#\n]*;)'
+        replace: '\g<1>{{ nginx2root_c1 }}\n\g<1>{{ nginx2root_c2 }}\n\g<1>{{ nginx2root_c3 }}\n\g<1>\g<2>\g<3>'
+      loop: "{{ nginx2root_files.stdout_lines }}"
+      register: nginx2root_edit_listen
+
+    # Restart, not reload: a reload leaves old workers serving existing HTTP/2 connections.
+    - name: Validate and restart nginx
+      when: nginx2root_edit_on is changed or nginx2root_edit_listen is changed
+      block:
+        - name: Test nginx config
+          ansible.builtin.command: nginx -t
+          changed_when: false
+
+        - name: Restart nginx
+          ansible.builtin.systemd:
+            name: nginx
+            state: restarted
+      rescue:
+        - name: Restore /etc/nginx backup after failed config test
+          ansible.builtin.command: tar xzf {{ nginx2root_backup }} -C /  # noqa: command-instead-of-module
+          changed_when: true
+
+        - name: Fail loudly
+          ansible.builtin.fail:
+            msg: "nginx -t failed after the HTTP/2 edit. I restored {{ nginx2root_backup }} and did not restart nginx."
+
+    - name: Confirm no active HTTP/2 remains
+      ansible.builtin.shell: |
+        set -o pipefail
+        nginx -T 2>/dev/null | grep -cE '^[[:space:]]*(http2[[:space:]]+on|listen[^#]*[[:space:]]http2)' || true
+      args:
+        executable: /bin/bash
+      register: nginx2root_remaining
+      changed_when: false
+      failed_when: nginx2root_remaining.stdout | int > 0

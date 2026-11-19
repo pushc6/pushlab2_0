@@ -284,6 +284,8 @@ Pipeline details:
     - Ansible uses 10.37.70.254. From the admin VLAN 20, only 10.37.20.254 answers SSH; asymmetric routing on a multi-homed host.
     - Test from the same VLAN as the source.
 
+13. **NGINX2ROOT (2026-11-18):** HTTP/2 is intentionally **off** on every nginx proxy. The reasons are CVE-2026-123007 and CVE-2026-123633, which are fixed in nginx **1.31.9**. The switches are the role defaults `enhanced_proxy_nginx_http2_enabled` and `oauth2_proxy_nginx_http2_enabled` (both `false`). Hand-managed vhosts are marked with a `# SECURITY NGINX2ROOT` comment. `/etc/modprobe.d/nginx2root-sctp.conf` blocks SCTP. Don't re-enable HTTP/2 until `nginx -v` reports ≥ 1.31.9 or a vendor backport is installed. See findings A9 and `ansible/nginx2root_mitigation.yml`.
+
 ## 10. Where to change things
 | Change | File |
 |---|---|
