@@ -45,6 +45,7 @@
       register: nginx2root_sctp_loaded
       changed_when: false
       failed_when: false
+      check_mode: false # read-only
 
     - name: Warn if sctp is loaded (the modprobe rule cannot unload it)
       ansible.builtin.debug:
@@ -78,6 +79,7 @@
         executable: /bin/bash
       register: nginx2root_files
       changed_when: false
+      check_mode: false # read-only; needed so --check can show the diffs
 
     - name: Replace 'http2 on;' with commented 'http2 off;'
       ansible.builtin.replace:
@@ -125,3 +127,4 @@
       register: nginx2root_remaining
       changed_when: false
       failed_when: nginx2root_remaining.stdout | int > 0
+      when: not ansible_check_mode
