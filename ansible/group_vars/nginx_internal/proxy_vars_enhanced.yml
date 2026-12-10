@@ -187,6 +187,7 @@ oauth2_services:
     category: "automation"
     health_check: "/"
     enable_caching: false
+    client_max_body_size: "25M" # webhook payloads
 
   # Bifrost LLM gateway (docker-internal stack `bifrost`). Traditional mode: API clients
   # send Bearer virtual keys and can't do OAuth2; Bifrost has its own admin login.
@@ -203,7 +204,6 @@ oauth2_services:
     health_check: "/health"
     enable_caching: false
     proxy_timeout: "600s"
-    client_max_body_size: "25M" # webhook payloads
 
   - name: "tracearr"
     domain: "tracearr.push-lab.com"
