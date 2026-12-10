@@ -88,7 +88,7 @@ Terraform manages only gitea, dns02/ns02 and packer_builder (`terraform/envs/pro
 - Upstream: ControlD 76.76.2.198 / 76.76.10.198. Query logs go as syslog to Alloy 10.37.70.25:1514.
 - Ansible: `ansible/technitium.yml` (Semaphore project 1, template 13). API tokens are Semaphore env `TECHNITIUM_API_TOKEN_NS0X`.
 - Public DNS (Cloudflare) plus split-horizon internal A records:
-  - **nginx-internal (10.37.70.24):** code, dashboard, digx, dozzle, git, grafana, lidarr, prusabawt, radarr, readarr, sab, semaphore, sonarr, syno, truenas, zigbee, zwave (all `.push-lab.com`), mqtt.rangernet.dev
+  - **nginx-internal (10.37.70.24):** code, dashboard, digx, dozzle, git, grafana, lidarr, prusabawt, radarr, readarr, sab, semaphore, sonarr, switchboard, syno, truenas, zigbee, zwave (all `.push-lab.com`), mqtt.rangernet.dev
   - **nginx-dmz (10.37.70.5):** auth, cargame-dev, invite, n8n, plex (`.push-lab.com`); cloud, plex, request (`.ryanpampush.com`); nc.patreons7.club
   - **direct:** ha → 10.37.70.20, satisfactory → .19, sso → .7, teslamate.ryanpampush.com → .7, logs.rangernet.dev → .25
 
@@ -145,6 +145,7 @@ Pinning: `image:tag@sha256` (Renovate). Ports are host ports. Storage tiers: `sa
 | observability | grafana :3002 (san, Keycloak OAuth) → grafana.push-lab.com; victoriametrics :8428 (also 8089, 2003, 4242); victorialogs :9428 (san, 30d) → logs.rangernet.dev; alloy syslog :1514 tcp/udp, UI :12345; influxdb2 :8086 (san) |
 | mqtt | mosquitto :1883 (behind MQTTS :8883 on both proxies; host mqtt.rangernet.dev) |
 | auth | oauth2-proxy :4180 (keycloak-oidc, cookie domain `.push-lab.com`) |
+| llm gateway | bifrost :8081 (UI-managed providers, SQLite in named vol `bifrost-data`; secrets in Komodo env) → switchboard.push-lab.com (traditional, 600s proxy timeout) |
 | immich | :2283 → digx.push-lab.com; library on NFS `10.37.20.4:/volume1/digx` → `/var/digx` |
 | peanut | PeaNUT :8080 + nut-upsd :3493 → Influx bucket SensorData |
 | apps | tracearr :3005 (+timescale, redis) → tracearr.push-lab.com; cargame :3000 → cargame-dev / zero.push-lab.com (+postgres, nightly backup); wolfbawt web :8000 + postgres **:5432 on 0.0.0.0** → wolfbawt.push-lab.com |

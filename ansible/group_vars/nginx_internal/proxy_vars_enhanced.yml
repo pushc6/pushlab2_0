@@ -187,6 +187,22 @@ oauth2_services:
     category: "automation"
     health_check: "/"
     enable_caching: false
+
+  # Bifrost LLM gateway (docker-internal stack `bifrost`). Traditional mode: API clients
+  # send Bearer virtual keys and can't do OAuth2; Bifrost has its own admin login.
+  # proxy_timeout: long non-streaming completions (reasoning models) exceed the 60s default.
+  - name: "bifrost"
+    domain: "switchboard.push-lab.com"
+    backend_host: "10.37.70.25"
+    backend_port: "8081"
+    auth_type: "none"
+    proxy_mode: "traditional"
+    ssl_domain: "push-lab.com"
+    description: "Bifrost LLM gateway"
+    category: "ai"
+    health_check: "/health"
+    enable_caching: false
+    proxy_timeout: "600s"
     client_max_body_size: "25M" # webhook payloads
 
   - name: "tracearr"

@@ -114,6 +114,7 @@ flowchart LR
 | caddy | 2.11.7 (HTTP only) | 8180 | git | push-lab.com, ryanpampush.com, rangernet.dev apex |
 | csadmin | crowdsec-api-manager (local build) | 5000 | named volume | — |
 | dozzle | 11.3.4 | 9999 | — | — |
+| bifrost | maximhq/bifrost 2.9.0 (SQLite config + logs) | 8081 | named volume | switchboard.push-lab.com (Bifrost admin login + virtual keys) |
 | renovate | renovate 44 (run-once) | — | git config | — |
 | *komodo-apprise-alerter, prusabawt* | *defined, not deployed* | — | — | — |
 
