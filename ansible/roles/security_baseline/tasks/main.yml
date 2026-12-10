@@ -1,0 +1,8 @@
+---
+- name: Audit execve by nginx worker user
+  ansible.builtin.include_tasks: nginx_exec_audit.yml
+  when: security_baseline_nginx_exec_audit | bool
+
+- name: Persistent systemd journal
+  ansible.builtin.include_tasks: persistent_journal.yml
+  when: security_baseline_persistent_journal | bool

@@ -1,0 +1,14 @@
+---
+# roles/security_baseline/defaults/main.yml
+# Permanent detection/forensics hardening for internet-facing hosts.
+# Added 2026-11-18 after NGINX2ROOT; NOT tied to that CVE — keep after it is patched.
+
+# auditd rule logging every execve by the nginx worker user. Workers never
+# legitimately exec anything, so any hit is a strong RCE indicator.
+#   Search: ausearch -k nginx_worker_exec -i
+security_baseline_nginx_exec_audit: true
+security_baseline_nginx_user: nginx
+
+# Keep the systemd journal on disk so kernel/crash evidence survives reboots.
+security_baseline_persistent_journal: true
+security_baseline_journal_max_use: "1G"

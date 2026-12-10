@@ -209,7 +209,7 @@ traditional_proxy_config:
   enable_gzip: true
   proxy_buffering: "off"
   client_max_body_size: "100M"
-  proxy_timeout: "60s"
+  proxy_timeout: "60s"   # traditional mode: a service can override with its own `proxy_timeout`
   
   # Rate limiting
   enable_rate_limiting: false

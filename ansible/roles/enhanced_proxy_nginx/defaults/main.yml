@@ -118,3 +118,9 @@ enhanced_proxy_nginx_selinux_config:
   verify_config: true
   force_reconfigure: false
   skip_on_disabled: true
+
+# SECURITY NGINX2ROOT (2026-11-18): HTTP/2 is OFF because of CVE-2026-123007 and
+# CVE-2026-123633 (unauthenticated RCE in nginx HTTP/2, all releases 1.9.5-1.31.8).
+# Fixed in nginx 1.31.9. Set back to true once every proxy host runs >= 1.31.9
+# (or a vendor backport), then redeploy. Ref: https://xint.io/blog/nginx2root-remote-code-execution
+enhanced_proxy_nginx_http2_enabled: false

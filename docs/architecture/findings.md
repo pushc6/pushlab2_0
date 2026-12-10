@@ -19,6 +19,7 @@ Risks, drift and discrepancies found while compiling these docs (2026-11-15). No
 | A6 | Med | Nextcloud AIO, AMP, HAOS and the gameserver update themselves outside Renovate/Komodo | — | Track versions; include in the patch cadence |
 | A7 | Low | Unused open firewall ports: nginx-dmz **5202/tcp**, nginx-internal **3002/tcp**, gameserver **15000, 15777** | live firewalld vs `ss` | Remove from host_vars |
 | A8 | Low | Synology SSH answered with "Too many authentication failures", and every RHEL/Synology SSH server warns about no post-quantum KEX | live | Cosmetic; consider updating OpenSSH or crypto policy |
+| A9 | High | **NGINX2ROOT (CVE-2026-123007, CVE-2026-123633)**: unauthenticated RCE in nginx HTTP/2, affecting all releases 1.9.5–1.31.8. **Fixed in nginx 1.31.9.** A kernel SCTP use-after-free (no fix yet) escalates it to root. nginx-dmz and nginx-internal ran nginx.org 1.30.7, and rangernet-vps ran Alma 1.20.1, all with HTTP/2 on. HTTP/3, mail proxy and `mirror` are not used, so the other 3 CVEs don't apply | live `nginx -T` 2026-11-18; https://xint.io/blog/nginx2root-remote-code-execution | **Mitigation:** run `ansible/nginx2root_mitigation.yml`. It sets HTTP/2 off, adds `NGINX2ROOT` comments and blocks SCTP. The role defaults `*_http2_enabled: false` keep it off. **Revert** once `nginx -v` ≥ 1.31.9 (or a vendor backport) is installed. Scan with `grep -rn NGINX2ROOT /etc/nginx /etc/modprobe.d` |
 
 ## B. Availability / single points of failure
 

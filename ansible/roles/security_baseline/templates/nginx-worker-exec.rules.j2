@@ -1,0 +1,6 @@
+## {{ ansible_managed }}
+## Permanent (security_baseline). nginx workers never legitimately exec anything,
+## so any event with this key is a strong sign of RCE in nginx.
+## Search: ausearch -k nginx_worker_exec -i
+-a always,exit -F arch=b64 -S execve,execveat -F euid={{ security_baseline_nginx_uid }} -k nginx_worker_exec
+-a always,exit -F arch=b32 -S execve,execveat -F euid={{ security_baseline_nginx_uid }} -k nginx_worker_exec

@@ -48,6 +48,15 @@
     - crowdsec
   tags: ["crowdsec", "security"]
 
+# Permanent detection hardening on internet-facing nginx hosts:
+# auditd logs any exec by nginx workers, and the journal persists across reboots.
+- name: Deploy Security Baseline
+  hosts: reverse_proxies:rangernet-vps
+  become: true
+  roles:
+    - security_baseline
+  tags: ["security_baseline", "security"]
+
 - name: Run System Updates
   import_playbook: update_all.yml
   tags: ["updates", "security"]

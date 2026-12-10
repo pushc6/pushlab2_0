@@ -89,7 +89,7 @@ The role default is `proxy_mode: oauth2`.
 | Mode | Hostname → upstream |
 |---|---|
 | **oauth2** (Keycloak gate) | sonarr → .7:8989 · radarr → .7:7878 · lidarr → .7:8686 · code → .7:8443 · dozzle → .7:9999 (groups admin, devops) |
-| **traditional** (app auth) | dashboard → .7:3002 · grafana → .25:3002 · semaphore → .25:3004 · komodo → .25:9120 · tracearr → .25:3005 · medianotifier → .7:8088 · prusabawt → .7:8083 · git → 10.37.80.4:3000 · sab → .7:8085 · readarr → .7:8787 · digx → .25:2283 · zigbee → 10.37.50.12:8080 · zwave → 10.37.50.12:8091 · truenas → .22:80 · synology → 10.37.20.4:5000 · zero → .25:3000 |
+| **traditional** (app auth) | dashboard → .7:3002 · grafana → .25:3002 · semaphore → .25:3004 · komodo → .25:9120 · switchboard → .25:8081 (Bifrost; per-vhost `proxy_timeout: 600s`) · tracearr → .25:3005 · medianotifier → .7:8088 · prusabawt → .7:8083 · git → 10.37.80.4:3000 · sab → .7:8085 · readarr → .7:8787 · digx → .25:2283 · zigbee → 10.37.50.12:8080 · zwave → 10.37.50.12:8091 · truenas → .22:80 · synology → 10.37.20.4:5000 · zero → .25:3000 |
 | apex landing | push-lab.com, ryanpampush.com, rangernet.dev → caddy .25:8180 |
 | hand-made (not in IaC) | scrypted → 10.37.50.23:10443 (Scrypted NVR on IoT VLAN) |
 | **retired 2026-11-15** | aap, esxi, vsphere via `enhanced_proxy_nginx_retired_domains`. Reach vCenter/ESXi directly at 10.37.10.35 / .17 / .18 from VLAN 20 or WireGuard; Management is unreachable from the DMZ proxy by design |
