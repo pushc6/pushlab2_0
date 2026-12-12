@@ -60,6 +60,29 @@ argument_specs:
       enhanced_proxy_nginx_stream_file:
         description: File the stream forwards are written to.
         type: str
+      enhanced_proxy_nginx_upstream_kinds:
+        description: Kinds that proxy to `upstream` or backend_host:backend_port (need domain and ssl_domain).
+        type: list
+        elements: str
+      enhanced_proxy_nginx_upstream_proxy_location_directives:
+        description: Default location / directives of an upstream_proxy vhost, before proxy_pass.
+        type: list
+        elements: str
+      enhanced_proxy_nginx_upstreams:
+        description: http-level upstreams (name, server, keepalive, keepalive_timeout, keepalive_requests).
+        type: list
+        elements: dict
+        default: []
+      enhanced_proxy_nginx_upstreams_file:
+        description: File the upstreams are written to (must be included at http level).
+        type: str
+      enhanced_proxy_nginx_manage_options_ssl:
+        description: Render the shared options-ssl include (certbot's file) and snapshot it with /etc/nginx.
+        type: bool
+        default: false
+      enhanced_proxy_nginx_options_ssl_path:
+        description: Path of the shared options-ssl include.
+        type: str
       enhanced_proxy_nginx_blank_default_443:
         description: Render default-443.conf, a 443 default_server with an empty 200 page; off removes it.
         type: bool

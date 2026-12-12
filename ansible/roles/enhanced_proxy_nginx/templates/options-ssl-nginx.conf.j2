@@ -1,0 +1,13 @@
+# {{ ansible_managed }}
+# Shared SSL settings, originally certbot's options-ssl-nginx.conf (certbot is no
+# longer installed; enhanced_proxy_nginx owns this file). Included by the
+# options_ssl vhosts (upstream_proxy, plex) and speedtest.
+
+ssl_session_cache shared:le_nginx_SSL:10m;
+ssl_session_timeout 1440m;
+ssl_session_tickets off;
+
+ssl_protocols TLSv1.2 TLSv1.3;
+ssl_prefer_server_ciphers off;
+
+ssl_ciphers "{{ enhanced_proxy_nginx_ssl_ciphers_intermediate | join(':') }}";

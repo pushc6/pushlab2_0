@@ -44,3 +44,35 @@ access_log syslog:server={{ enhanced_proxy_nginx_vlogs_server }},facility=local7
 {{ p }}proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
 {{ p }}proxy_set_header X-Forwarded-Proto $scheme;
 {% endmacro %}
+
+{#- proxy_pass target: the http-level upstream, else backend_host:backend_port. -#}
+{% macro target(svc) -%}
+http://{{ svc.upstream if svc.upstream is defined else (svc.backend_host ~ ':' ~ svc.backend_port) }}
+{%- endmacro %}
+
+{#- certbot-style SSL: cert, key, the shared options-ssl include, dhparam. -#}
+{% macro ssl_options(ssl_config, indent=4) -%}
+{% set p = ' ' * indent -%}
+{{ p }}ssl_certificate {{ ssl_config.cert_path }};
+{{ p }}ssl_certificate_key {{ ssl_config.key_path }};
+{{ p }}include {{ enhanced_proxy_nginx_options_ssl_path }};
+{% if ssl_config.dhparam_path is defined -%}
+{{ p }}ssl_dhparam {{ ssl_config.dhparam_path }};
+{% endif -%}
+{% endmacro %}
+
+{#- Inline stapled SSL with the intermediate cipher list (auth, request.ryanpampush). -#}
+{% macro ssl_inline_stapled(ssl_config, indent=4) -%}
+{% set p = ' ' * indent -%}
+{{ p }}ssl_certificate {{ ssl_config.cert_path }};
+{{ p }}ssl_certificate_key {{ ssl_config.key_path }};
+{{ p }}ssl_trusted_certificate {{ ssl_config.cert_path }};
+{% if ssl_config.dhparam_path is defined -%}
+{{ p }}ssl_dhparam {{ ssl_config.dhparam_path }};
+{% endif -%}
+{{ p }}ssl_stapling on;
+{{ p }}ssl_stapling_verify on;
+{{ p }}ssl_session_timeout 1d;
+{{ p }}ssl_ciphers {{ enhanced_proxy_nginx_ssl_ciphers_intermediate | join(':') }};
+{{ p }}ssl_prefer_server_ciphers off;
+{% endmacro %}

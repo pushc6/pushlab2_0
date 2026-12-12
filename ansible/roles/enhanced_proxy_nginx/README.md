@@ -132,6 +132,9 @@ turns on what it needs in `group_vars/<group>/proxy_vars_enhanced.yml`.
 | `direct` | `sites/direct.conf.j2` | backend_host, backend_port, ssl_domain | resolver, `http2_directive: false` (omit the `http2` line) |
 | `static_root` | `sites/static_root.conf.j2` | domain, backend_host, backend_port, ssl_domain | server_names (default apex + www) |
 | `default_server` | `sites/default_server.conf.j2` | file | stub_status_allow |
+| `upstream_proxy` | `sites/upstream_proxy.conf.j2` | domain, ssl_domain, `upstream` (or backend_host + backend_port) | `ssl_profile: options_ssl` (default; certbot include after `location /`) or `inline_stapled` (stapled SSL with the intermediate ciphers at the top), `location_directives` (replaces `enhanced_proxy_nginx_upstream_proxy_location_directives`, the amp-family list before `proxy_pass`), `location_directives_after`, `hsts`, `http_redirect_server`, `per_vhost_logs: false` |
+| `nextcloud` | `sites/nextcloud.conf.j2` | domain, ssl_domain, `upstream` | proxy_timeout (send/read, default 60s), proxy_connect_timeout, client_max_body_size (default 10G) |
+| `plex` | `sites/plex.conf.j2` | domain, ssl_domain, `upstream` (default plex_backend) | proxy_timeout (default 7200s), hsts (verbatim value), connection_header, ssl_trusted_certificate, extra_server_directives (`''` = blank line), resolver |
 | `raw` | `sites/raw.conf.j2` | file, server_config | raw_reason. Last resort: justify each use. |
 
 Every kind that writes a per-vhost file `access_log` uses the macros in
@@ -144,6 +147,8 @@ Every kind that writes a per-vhost file `access_log` uses the macros in
 | `enhanced_proxy_nginx_stream_forwards` | TCP forwards in `stream.d/traditional-proxy-common.stream.conf` (`stream.d/mqtt.conf` stays with `deploy_mqtt_proxy.yml`). |
 | `enhanced_proxy_nginx_vlogs_enabled` | Access logs to VictoriaLogs: `vl_json` + http-level syslog line in nginx.conf, and the syslog line after every vhost file `access_log`. Per service `vlogs: false` opts out. Query strings are never shipped. |
 | `enhanced_proxy_nginx_blank_default_443` | `default-443.conf`: 443 `default_server` answering 200 with an empty body for unknown names and the bare IP. Off removes the file. |
+| `enhanced_proxy_nginx_upstreams` | http-level `upstream` blocks in `enhanced_proxy_nginx_upstreams_file` (default `conf.d/upstreams.conf`; must be included at http level). Entries: name, server, keepalive; keepalive_timeout/keepalive_requests default 60s/1000, `''` omits. Services name them in `upstream`. |
+| `enhanced_proxy_nginx_manage_options_ssl` | Render certbot's shared `/etc/letsencrypt/options-ssl-nginx.conf` (`enhanced_proxy_nginx_options_ssl_path`). It is then also part of the pre-write snapshot. |
 | `enhanced_proxy_nginx_retired_domains` | `<domain>.conf` removed from sites-enabled and sites-available. |
 | `enhanced_proxy_nginx_remove_default_configs` | Delete `sites-enabled/default` and `<conf_d>/default.conf` (off: nginx-dmz's package `conf.d/default.conf` must stay). |
 | `enhanced_proxy_nginx_selinux_label_ports` | Add backend ports to `http_port_t` (off: `httpd_can_network_connect` is on). |

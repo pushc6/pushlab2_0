@@ -49,14 +49,12 @@ http {
 
     access_log  /var/log/nginx/access.log  main;
 {% if enhanced_proxy_nginx_vlogs_enabled | bool %}
-    # BEGIN ANSIBLE MANAGED VLOGS
     # VictoriaLogs (Alloy on docker-internal, {job="nginx"}). Path and referer are
     # cut at '?': query strings carry tokens (Plex) and are never shipped.
     map $request_uri  $vl_path    { "~^(?<p>[^?]*)" $p; default $request_uri; }
     map $http_referer $vl_referer { "~^(?<r>[^?]*)" $r; default ""; }
     log_format vl_json escape=json '{ {%- for k, v in enhanced_proxy_nginx_vlogs_fields.items() -%}"{{ k }}":"{{ v }}"{{ ',' if not loop.last else '' }}{%- endfor -%} }';
     access_log syslog:server={{ enhanced_proxy_nginx_vlogs_server }},facility=local7,tag=nginx,severity=info vl_json;
-    # END ANSIBLE MANAGED VLOGS
 {% endif %}
 
 {{ lines(c.http_directives | default([])) }}

@@ -2,7 +2,7 @@
 # roles/enhanced_proxy_nginx/tasks/write.yml
 # Writes every managed file under enhanced_proxy_nginx_dest_root ('' on the host; the render dir on
 # the controller). Included by apply.yml and render.yml with enhanced_proxy_nginx_render_mode set.
-# Order: shared includes, stream, vhosts, nginx.conf last.
+# Order: shared includes, stream, upstreams, options-ssl, vhosts, nginx.conf last.
 
 - name: Create the nginx directories
   ansible.builtin.file:
@@ -14,7 +14,9 @@
   loop: >-
     {{ [enhanced_proxy_nginx_sites_available, enhanced_proxy_nginx_conf_d]
        + ([enhanced_proxy_nginx_sites_enabled, '/var/log/nginx'] if not enhanced_proxy_nginx_render_mode else ['/etc/nginx'])
-       + ([enhanced_proxy_nginx_stream_file | dirname] if enhanced_proxy_nginx_stream_forwards | length > 0 else []) }}
+       + ([enhanced_proxy_nginx_stream_file | dirname] if enhanced_proxy_nginx_stream_forwards | length > 0 else [])
+       + ([enhanced_proxy_nginx_upstreams_file | dirname] if enhanced_proxy_nginx_upstreams | length > 0 else [])
+       + ([enhanced_proxy_nginx_options_ssl_path | dirname] if enhanced_proxy_nginx_manage_options_ssl | bool else []) }}
   delegate_to: "{{ 'localhost' if enhanced_proxy_nginx_render_mode else inventory_hostname }}"
   become: "{{ not enhanced_proxy_nginx_render_mode }}"
 
@@ -87,6 +89,30 @@
   delegate_to: "{{ 'localhost' if enhanced_proxy_nginx_render_mode else inventory_hostname }}"
   become: "{{ not enhanced_proxy_nginx_render_mode }}"
   register: enhanced_proxy_nginx_w_stream
+
+- name: Generate the http-level upstreams
+  ansible.builtin.template:
+    src: upstreams.conf.j2
+    dest: "{{ enhanced_proxy_nginx_dest_root }}{{ enhanced_proxy_nginx_upstreams_file }}"
+    owner: "{{ omit if enhanced_proxy_nginx_render_mode else 'root' }}"
+    group: "{{ omit if enhanced_proxy_nginx_render_mode else 'root' }}"
+    mode: "0644"
+  when: enhanced_proxy_nginx_upstreams | length > 0
+  delegate_to: "{{ 'localhost' if enhanced_proxy_nginx_render_mode else inventory_hostname }}"
+  become: "{{ not enhanced_proxy_nginx_render_mode }}"
+  register: enhanced_proxy_nginx_w_upstreams
+
+- name: Generate the shared options-ssl include
+  ansible.builtin.template:
+    src: options-ssl-nginx.conf.j2
+    dest: "{{ enhanced_proxy_nginx_dest_root }}{{ enhanced_proxy_nginx_options_ssl_path }}"
+    owner: "{{ omit if enhanced_proxy_nginx_render_mode else 'root' }}"
+    group: "{{ omit if enhanced_proxy_nginx_render_mode else 'root' }}"
+    mode: "0644"
+  when: enhanced_proxy_nginx_manage_options_ssl | bool
+  delegate_to: "{{ 'localhost' if enhanced_proxy_nginx_render_mode else inventory_hostname }}"
+  become: "{{ not enhanced_proxy_nginx_render_mode }}"
+  register: enhanced_proxy_nginx_w_options_ssl
 
 - name: Generate site configurations (template chosen by kind)
   ansible.builtin.template:

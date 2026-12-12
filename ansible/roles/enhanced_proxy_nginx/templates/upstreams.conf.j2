@@ -1,0 +1,16 @@
+# {{ ansible_managed }}
+# http-level upstreams (enhanced_proxy_nginx_upstreams), used by the
+# upstream_proxy, nextcloud, plex and raw vhosts.
+{% for u in enhanced_proxy_nginx_upstreams %}
+
+upstream {{ u.name }} {
+    server {{ u.server }};
+    keepalive {{ u.keepalive }};
+{% if u.keepalive_timeout | default('60s') %}
+    keepalive_timeout {{ u.keepalive_timeout | default('60s') }};
+{% endif %}
+{% if u.keepalive_requests | default(1000) %}
+    keepalive_requests {{ u.keepalive_requests | default(1000) }};
+{% endif %}
+}
+{% endfor %}
