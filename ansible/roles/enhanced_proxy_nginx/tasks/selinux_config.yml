@@ -1,5 +1,5 @@
 ---
-# roles/oauth2_proxy_nginx/tasks/selinux_config.yml
+# roles/enhanced_proxy_nginx/tasks/selinux_config.yml
 # Automatic SELinux configuration for OAuth2 backend ports (Fixed)
 
 - name: Check if SELinux is enabled
@@ -45,13 +45,17 @@
         persistent: true
       failed_when: false # This boolean may not exist on all systems
 
-    - name: Extract unique backend ports from OAuth2 services
+    # Kinds without a backend (default_server, blank_443, raw) have no port.
+    - name: Extract unique backend ports from the services
       ansible.builtin.set_fact:
         enhanced_proxy_nginx_oauth2_backend_ports: >-
-          {{ enhanced_proxy_nginx_filtered_services
+          {{ enhanced_proxy_nginx_filtered_services | selectattr('backend_port', 'defined')
              | map(attribute='backend_port') | list | unique | map('int') | list }}
 
+    # Off by default (enhanced_proxy_nginx_selinux_label_ports): with
+    # httpd_can_network_connect on, nginx may connect to any port anyway.
     - name: Display backend ports being configured
+      when: enhanced_proxy_nginx_selinux_label_ports | bool
       ansible.builtin.debug:
         msg:
           - "Configuring SELinux for backend ports: {{ enhanced_proxy_nginx_oauth2_backend_ports }}"
@@ -65,12 +69,14 @@
         - "'already defined' not in enhanced_proxy_nginx_selinux_port_result.stderr"
       changed_when: enhanced_proxy_nginx_selinux_port_result.rc == 0
       loop: "{{ enhanced_proxy_nginx_oauth2_backend_ports }}"
+      when: enhanced_proxy_nginx_selinux_label_ports | bool
 
     - name: Display SELinux port configuration results
       ansible.builtin.debug:
         msg:
           - "Port {{ item.item }}: {{ 'ADDED ✅' if item.rc == 0 else 'ALREADY CONFIGURED ✅' if 'already defined' in item.stderr else 'FAILED ❌' }}"
       loop: "{{ enhanced_proxy_nginx_selinux_port_result.results }}"
+      when: enhanced_proxy_nginx_selinux_label_ports | bool
 
     - name: Display SELinux configuration summary
       ansible.builtin.debug:
@@ -79,7 +85,10 @@
           - "────────────────────────────────"
           - "httpd_can_network_connect: ✅ Enabled"
           - "httpd_can_network_relay: ✅ Enabled"
-          - "Backend ports configured: {{ enhanced_proxy_nginx_oauth2_backend_ports | join(', ') }}"
+          - >-
+            Backend ports labelled:
+            {{ (enhanced_proxy_nginx_oauth2_backend_ports | join(', ')) if enhanced_proxy_nginx_selinux_label_ports | bool
+               else 'off (httpd_can_network_connect covers them)' }}
           - "Services ready: {{ enhanced_proxy_nginx_filtered_services | map(attribute='name') | list | join(', ') }}"
 
 - name: SELinux disabled notification

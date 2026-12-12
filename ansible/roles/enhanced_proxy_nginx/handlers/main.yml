@@ -1,5 +1,5 @@
 ---
-# roles/oauth2_proxy_nginx/handlers/main.yml
+# roles/enhanced_proxy_nginx/handlers/main.yml
 # Handlers for OAuth2-Proxy Nginx role
 
 - name: Reload nginx

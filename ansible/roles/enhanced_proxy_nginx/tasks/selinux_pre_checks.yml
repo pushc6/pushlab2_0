@@ -1,5 +1,5 @@
 ---
-# roles/oauth2_proxy_nginx/tasks/selinux_pre_checks.yml
+# roles/enhanced_proxy_nginx/tasks/selinux_pre_checks.yml
 # Pre-deployment SELinux validation and preparation
 
 - name: Check SELinux status
@@ -57,7 +57,9 @@
 
     - name: Extract backend ports for pre-check
       ansible.builtin.set_fact:
-        enhanced_proxy_nginx_oauth2_backend_ports_check: "{{ oauth2_services | map(attribute='backend_port') | list | unique | map('int') | list }}"
+        enhanced_proxy_nginx_oauth2_backend_ports_check: >-
+          {{ oauth2_services | selectattr('backend_port', 'defined')
+             | map(attribute='backend_port') | list | unique | map('int') | list }}
 
     - name: Check current SELinux port configurations
       ansible.builtin.command: semanage port -l | grep "http_port_t.*tcp"

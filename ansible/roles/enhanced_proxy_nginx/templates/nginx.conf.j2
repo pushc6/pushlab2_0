@@ -1,0 +1,78 @@
+# {{ ansible_managed }}
+# /etc/nginx/nginx.conf, rendered by enhanced_proxy_nginx from
+# enhanced_proxy_nginx_main_conf (group_vars). Hand edits are overwritten.
+{#
+  Keys of enhanced_proxy_nginx_main_conf:
+    worker_processes     (default auto)
+    main_directives      list, after worker_processes (e.g. worker_rlimit_nofile 65535)
+    events               list of events{} directives
+    main_log_prefix      text in front of the stock `main` log_format (dmz: '$host - ')
+    http_directives      list, after the access logs: "directive value" (the ';' is added),
+                         '' for a blank line, '# text' for a comment
+    http_includes        list of include paths, after mime.types/default_type
+    http_directives_tail list, after the includes
+#}
+{% set c = enhanced_proxy_nginx_main_conf %}
+{% macro lines(items) -%}
+{% for d in items -%}
+{% if d == '' %}
+
+{% elif d.startswith('#') %}
+    {{ d }}
+{% else %}
+    {{ d }};
+{% endif %}
+{%- endfor %}
+{%- endmacro %}
+
+user nginx;
+worker_processes {{ c.worker_processes | default('auto') }};
+{% for d in c.main_directives | default([]) %}
+{{ d }};
+{% endfor %}
+error_log /var/log/nginx/error.log;
+pid /run/nginx.pid;
+
+# Load dynamic modules. See /usr/share/doc/nginx/README.dynamic.
+include /usr/share/nginx/modules/*.conf;
+
+events {
+{% for d in c.events | default(['worker_connections 1024']) %}
+    {{ d }};
+{% endfor %}
+}
+
+http {
+    log_format  main  '{{ c.main_log_prefix | default('') }}$remote_addr - $remote_user [$time_local] "$request" '
+                      '$status $body_bytes_sent "$http_referer" '
+                      '"$http_user_agent" "$http_x_forwarded_for"';
+
+    access_log  /var/log/nginx/access.log  main;
+{% if enhanced_proxy_nginx_vlogs_enabled | bool %}
+    # BEGIN ANSIBLE MANAGED VLOGS
+    # VictoriaLogs (Alloy on docker-internal, {job="nginx"}). Path and referer are
+    # cut at '?': query strings carry tokens (Plex) and are never shipped.
+    map $request_uri  $vl_path    { "~^(?<p>[^?]*)" $p; default $request_uri; }
+    map $http_referer $vl_referer { "~^(?<r>[^?]*)" $r; default ""; }
+    log_format vl_json escape=json '{ {%- for k, v in enhanced_proxy_nginx_vlogs_fields.items() -%}"{{ k }}":"{{ v }}"{{ ',' if not loop.last else '' }}{%- endfor -%} }';
+    access_log syslog:server={{ enhanced_proxy_nginx_vlogs_server }},facility=local7,tag=nginx,severity=info vl_json;
+    # END ANSIBLE MANAGED VLOGS
+{% endif %}
+
+{{ lines(c.http_directives | default([])) }}
+    include             /etc/nginx/mime.types;
+    default_type        application/octet-stream;
+
+{% for i in c.http_includes | default(['/etc/nginx/sites-enabled/*.conf']) %}
+    include {{ i }};
+{% endfor %}
+{{ lines(c.http_directives_tail | default([])) -}}
+}
+
+# deploy_mqtt_proxy.yml looks for the literal "stream {" and these markers;
+# keep both, or it appends a second stream block.
+# BEGIN ANSIBLE MANAGED STREAM
+stream {
+    include /etc/nginx/stream.d/*.conf;
+}
+# END ANSIBLE MANAGED STREAM

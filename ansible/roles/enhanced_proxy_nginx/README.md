@@ -115,6 +115,58 @@ Further per-service options:
 A service's mode is, in order: a survey override for it (`service_override_string`),
 the `proxy_mode` it declares, then the play's `proxy_mode`.
 
+## Whole-host management (2026-12)
+
+The role can own every file nginx loads on a proxy, not only the oauth2 and
+traditional vhosts. Everything below is **off by default**; each proxy group
+turns on what it needs in `group_vars/<group>/proxy_vars_enhanced.yml`.
+
+### Service kinds
+`kind` on an `oauth2_services` entry picks its template
+(`enhanced_proxy_nginx_kind_templates`). The file is
+`sites-available/<file>` (default `<domain>.conf`), linked into `sites-enabled`.
+
+| kind | Template | Required keys | Knobs |
+|---|---|---|---|
+| `proxy` (default) | `nginx-site-unified.conf.j2` | backend_host, backend_port, ssl_domain | proxy_mode, auth_type, health_check, custom_headers, allowed_ips, proxy_timeout, client_max_body_size, overwrite_forwarded_for, public_paths, cloudflare_origin_pull, `ssl_stapling` (+ `ssl_stapling_resolver`), `extra_locations` (verbatim, before `location /`) |
+| `direct` | `sites/direct.conf.j2` | backend_host, backend_port, ssl_domain | resolver, `http2_directive: false` (omit the `http2` line) |
+| `static_root` | `sites/static_root.conf.j2` | domain, backend_host, backend_port, ssl_domain | server_names (default apex + www) |
+| `default_server` | `sites/default_server.conf.j2` | file | stub_status_allow |
+| `raw` | `sites/raw.conf.j2` | file, server_config | raw_reason. Last resort: justify each use. |
+
+Every kind that writes a per-vhost file `access_log` uses the macros in
+`macros.j2` (HTTP/2 state, log lines, proxy headers).
+
+### Flags
+| Variable | Effect |
+|---|---|
+| `enhanced_proxy_nginx_manage_main_conf` + `enhanced_proxy_nginx_main_conf` | Render `/etc/nginx/nginx.conf` (keys documented in `templates/nginx.conf.j2`). Keeps the literal `stream {` and the `# BEGIN/END ANSIBLE MANAGED STREAM` markers that `deploy_mqtt_proxy.yml` looks for. |
+| `enhanced_proxy_nginx_stream_forwards` | TCP forwards in `stream.d/traditional-proxy-common.stream.conf` (`stream.d/mqtt.conf` stays with `deploy_mqtt_proxy.yml`). |
+| `enhanced_proxy_nginx_vlogs_enabled` | Access logs to VictoriaLogs: `vl_json` + http-level syslog line in nginx.conf, and the syslog line after every vhost file `access_log`. Per service `vlogs: false` opts out. Query strings are never shipped. |
+| `enhanced_proxy_nginx_blank_default_443` | `default-443.conf`: 443 `default_server` answering 200 with an empty body for unknown names and the bare IP. Off removes the file. |
+| `enhanced_proxy_nginx_retired_domains` | `<domain>.conf` removed from sites-enabled and sites-available. |
+| `enhanced_proxy_nginx_remove_default_configs` | Delete `sites-enabled/default` and `<conf_d>/default.conf` (off: nginx-dmz's package `conf.d/default.conf` must stay). |
+| `enhanced_proxy_nginx_selinux_label_ports` | Add backend ports to `http_port_t` (off: `httpd_can_network_connect` is on). |
+
+### Safety (every real run)
+1. `nginx -t` must pass before anything is written.
+2. `/etc/nginx` (minus `backups/`) is tarred to `/root/nginx-pre-role-<epoch>.tgz` (0600, holds
+   `ssl/`); the newest 5 are kept, and a run that changes nothing deletes its own.
+3. Writes, links and removals run in a block; then `nginx -t`, reload, and proof that new
+   workers started (by PID) with no `[emerg]` since. Any failure restores the tar and fails.
+4. The restore needs only SSH (Semaphore clones over `git.push-lab.com:2222`, which
+   nginx-internal serves). Every run prints the commands:
+   ```
+   sudo find /etc/nginx -mindepth 1 -maxdepth 1 ! -name backups ! -name ssl -exec rm -rf {} +
+   sudo tar xzf /root/nginx-pre-role-<epoch>.tgz -C / && sudo restorecon -R /etc/nginx; sudo nginx -t && sudo systemctl reload nginx
+   ```
+
+### Render mode
+`-e enhanced_proxy_nginx_render_dir=/some/dir` writes every managed file to
+`/some/dir/<inventory_hostname>/<absolute path>` on the controller and changes nothing on the
+host (no links, cleanup, SELinux, `nginx -t`, reload or post tasks). Use it to diff a change
+against the live config before applying.
+
 ## Usage Examples
 
 ### Example 1: All Services with OAuth2

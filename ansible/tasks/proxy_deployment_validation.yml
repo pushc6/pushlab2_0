@@ -1,6 +1,6 @@
 ---
-# tasks/oauth2_deployment_validation.yml
-# Modular validation tasks for OAuth2 deployment
+# tasks/proxy_deployment_validation.yml
+# Pre-flight validation for deploy_proxy_enhanced.yml (read-only on the host)
 
 - name: Convert deploy_all_services to boolean
   ansible.builtin.set_fact:
@@ -49,17 +49,21 @@
       when: not item.stat.exists
       loop: "{{ ssl_cert_check.results + ssl_key_check.results }}"
 
-- name: Validate OAuth2 services configuration
+# Only kinds that proxy to one backend need backend/ssl keys; the role checks
+# every kind in detail (roles/enhanced_proxy_nginx/tasks/main.yml).
+- name: Validate service entries
   ansible.builtin.assert:
     that:
       - item.name is defined
-      - item.domain is defined
-      - item.backend_host is defined
-      - item.backend_port is defined
-      - item.ssl_domain is defined
-      - item.ssl_domain in ssl_certificates.keys()
+      - item.domain is defined or item.file is defined
+      - (item.kind | default('proxy')) not in ['proxy', 'direct', 'static_root']
+        or (item.backend_host is defined and item.backend_port is defined
+            and item.ssl_domain is defined and item.ssl_domain in ssl_certificates.keys())
     fail_msg: "Service {{ item.name | default('unknown') }} has invalid configuration"
+    quiet: true
   loop: "{{ oauth2_services }}"
+  loop_control:
+    label: "{{ item.name | default('unknown') }}"
 
 - name: Check nginx service status
   ansible.builtin.systemd:

@@ -1,0 +1,21 @@
+# {{ ansible_managed }}
+# Default :80 server: any Host without its own server block is sent to https.
+# The 443 catch-all is default-443.conf (enhanced_proxy_nginx_blank_default_443).
+server {
+    listen 80 default_server;
+    server_name _;
+{% if item.stub_status_allow | default([]) | length > 0 %}
+
+    location /stub_status {
+        stub_status;
+{% for ip in item.stub_status_allow %}
+        allow {{ ip }};
+{% endfor %}
+        deny all;
+    }
+{% endif %}
+
+    location / {
+        return 301 https://$host$request_uri;
+    }
+}

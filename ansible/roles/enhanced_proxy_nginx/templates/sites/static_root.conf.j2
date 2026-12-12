@@ -1,0 +1,26 @@
+# {{ ansible_managed }}
+# {{ item.description | default('Root domain landing page - ' ~ item.domain) }}
+{% import 'macros.j2' as m with context %}
+{% set ssl_config = ssl_certificates[item.ssl_domain] %}
+{% set names = item.server_names | default([item.domain, 'www.' ~ item.domain]) | join(' ') %}
+server {
+    listen 80;
+    listen [::]:80;
+    server_name {{ names }};
+    return 301 https://$host$request_uri;
+}
+
+server {
+    listen 443 ssl;
+    listen [::]:443 ssl;
+{{ m.http2() -}}
+    server_name {{ names }};
+
+    ssl_certificate {{ ssl_config.cert_path }};
+    ssl_certificate_key {{ ssl_config.key_path }};
+
+    location / {
+        proxy_pass http://{{ item.backend_host }}:{{ item.backend_port }};
+{{ m.proxy_headers() -}}
+    }
+}

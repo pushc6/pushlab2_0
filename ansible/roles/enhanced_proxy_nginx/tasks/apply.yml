@@ -1,0 +1,208 @@
+---
+# roles/enhanced_proxy_nginx/tasks/apply.yml
+# Real run (also --check). Safety, per host:
+#   1. `nginx -t` must pass before anything is written (else the live tree is
+#      already broken: stop).
+#   2. /etc/nginx (minus backups/) is tarred to /root/nginx-pre-role-<epoch>.tgz,
+#      mode 0600 (it holds ssl/); the newest enhanced_proxy_nginx_keep_snapshots stay.
+#   3. Writes, links and removals run in a block. Then `nginx -t`, reload, and
+#      proof that the reload took (new worker PIDs, no [emerg] since). Any failure
+#      restores the tar, reloads if a reload already happened, and fails the play.
+#   4. Manual restore needs only SSH (the run prints the commands): Semaphore
+#      clones over git.push-lab.com:2222, which nginx-internal serves.
+
+- name: Set the apply root
+  ansible.builtin.set_fact:
+    enhanced_proxy_nginx_render_mode: false
+    enhanced_proxy_nginx_dest_root: ""
+
+- name: SELinux pre-deployment checks
+  ansible.builtin.include_tasks: selinux_pre_checks.yml
+  when: ansible_os_family == "RedHat"
+  tags: ["selinux", "proxy_selinux", "pre_check"]
+
+- name: SELinux configuration
+  ansible.builtin.include_tasks: selinux_config.yml
+  when: ansible_os_family == "RedHat"
+  tags: ["selinux", "proxy_selinux"]
+
+- name: Pre-flight - nginx -t must pass before any write
+  ansible.builtin.command: nginx -t
+  changed_when: false
+  check_mode: false # read-only
+
+- name: Snapshot /etc/nginx before any write
+  ansible.builtin.shell: |
+    set -euo pipefail
+    umask 077
+    f=/root/nginx-pre-role-$(date +%s).tgz
+    tar czf "$f" --exclude=etc/nginx/backups -C / etc/nginx
+    ls -1t /root/nginx-pre-role-*.tgz | tail -n +{{ enhanced_proxy_nginx_keep_snapshots | int + 1 }} | xargs -r rm -f
+    echo "$f"
+  args:
+    executable: /bin/bash
+  register: enhanced_proxy_nginx_snapshot
+  changed_when: false # bookkeeping; a run that changes nothing reports changed=0
+  when: not ansible_check_mode
+
+- name: Write, link, retire, validate and reload
+  block:
+    - name: Write the managed files
+      ansible.builtin.include_tasks: write.yml
+
+    # Linking after rendering: a regular file in sites-enabled (git on
+    # nginx-internal) is replaced by a link to the copy written just above,
+    # never to an older one.
+    - name: Enable the sites
+      ansible.builtin.file:
+        src: "{{ enhanced_proxy_nginx_sites_available }}/{{ item.file }}"
+        dest: "{{ enhanced_proxy_nginx_sites_enabled }}/{{ item.file }}"
+        state: link
+        force: true
+      loop: "{{ enhanced_proxy_nginx_filtered_services }}"
+      loop_control:
+        label: "{{ item.file }}"
+      register: enhanced_proxy_nginx_w_links
+
+    - name: Remove retired vhosts
+      ansible.builtin.file:
+        path: "{{ item.1 }}/{{ item.0 }}"
+        state: absent
+      loop: "{{ enhanced_proxy_nginx_retired_files | product([enhanced_proxy_nginx_sites_enabled, enhanced_proxy_nginx_sites_available]) | list }}"
+      loop_control:
+        label: "{{ item.1 }}/{{ item.0 }}"
+      register: enhanced_proxy_nginx_w_retired
+
+    - name: Remove default nginx configurations
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: absent
+      loop:
+        - "{{ enhanced_proxy_nginx_sites_enabled }}/default"
+        - "{{ enhanced_proxy_nginx_conf_d }}/default.conf"
+      when: enhanced_proxy_nginx_remove_default_configs | bool
+      register: enhanced_proxy_nginx_w_defaults
+
+    # Only when NO service anywhere in the list uses oauth2 (not the filtered
+    # list): every oauth2 vhost includes these files.
+    - name: Clean up OAuth2 shared includes when no service uses OAuth2
+      ansible.builtin.file:
+        path: "{{ enhanced_proxy_nginx_conf_d }}/{{ item }}"
+        state: absent
+      loop:
+        - "oauth2-locations.conf"
+        - "oauth2-logout.conf"
+      when: enhanced_proxy_nginx_all_oauth2_mode_services | length == 0
+      register: enhanced_proxy_nginx_w_oauth2_cleanup
+
+    - name: Did anything change?
+      ansible.builtin.set_fact:
+        enhanced_proxy_nginx_changed: >-
+          {{ [enhanced_proxy_nginx_w_locations | default({}), enhanced_proxy_nginx_w_auth | default({}),
+              enhanced_proxy_nginx_w_logout | default({}), enhanced_proxy_nginx_w_trad | default({}),
+              enhanced_proxy_nginx_w_cache | default({}), enhanced_proxy_nginx_w_stream | default({}),
+              enhanced_proxy_nginx_w_sites | default({}), enhanced_proxy_nginx_w_main | default({}),
+              enhanced_proxy_nginx_w_links | default({}), enhanced_proxy_nginx_w_retired | default({}),
+              enhanced_proxy_nginx_w_defaults | default({}), enhanced_proxy_nginx_w_oauth2_cleanup | default({})]
+             | selectattr('changed', 'defined') | selectattr('changed') | list | length > 0 }}
+
+    - name: Validate, reload and prove the reload took
+      when:
+        - not ansible_check_mode
+        - enhanced_proxy_nginx_changed | bool
+      block:
+        - name: Test nginx config
+          ansible.builtin.command: nginx -t
+          changed_when: false
+
+        # Workers are told apart by PID, not start time: `ps -o lstart` is derived
+        # from boot time and reads up to ~1 s early (it failed a good reload in
+        # nginx_vlogs_inplace.yml).
+        - name: Record the reload time and the current worker PIDs
+          ansible.builtin.shell: |
+            set -o pipefail
+            date '+%Y/%m/%d %H:%M:%S'
+            pgrep -P "$(cat /run/nginx.pid)" | tr '\n' ' '
+          args:
+            executable: /bin/bash
+          register: enhanced_proxy_nginx_t0
+          changed_when: false
+
+        - name: Reload nginx
+          ansible.builtin.systemd:
+            name: nginx
+            state: reloaded
+
+        - name: Prove the reload took (new workers, no [emerg] since)
+          ansible.builtin.shell: |
+            set -euo pipefail
+            t0_str='{{ enhanced_proxy_nginx_t0.stdout_lines[0] }}'
+            old=' {{ enhanced_proxy_nginx_t0.stdout_lines[1] | default('') }} '
+            master=$(cat /run/nginx.pid)
+            newer=0
+            for p in $(pgrep -P "$master"); do
+              case "$old" in *" $p "*) ;; *) newer=$((newer + 1)) ;; esac
+            done
+            emerg=$(awk -v t="$t0_str" '$0 >= t && /\[emerg\]/' /var/log/nginx/error.log | wc -l)
+            echo "new_workers=$newer emerg=$emerg"
+            [ "$newer" -gt 0 ] && [ "$emerg" -eq 0 ]
+          args:
+            executable: /bin/bash
+          register: enhanced_proxy_nginx_proof
+          changed_when: false
+          until: enhanced_proxy_nginx_proof.rc == 0
+          retries: 5
+          delay: 2
+
+  rescue:
+    - name: Restore /etc/nginx from the snapshot
+      ansible.builtin.shell: |
+        set -euo pipefail
+        find /etc/nginx -mindepth 1 -maxdepth 1 ! -name backups ! -name ssl -exec rm -rf {} +
+        tar xzf {{ enhanced_proxy_nginx_snapshot.stdout }} -C /
+        if command -v selinuxenabled >/dev/null && selinuxenabled; then restorecon -R /etc/nginx; fi
+        nginx -t
+      args:
+        executable: /bin/bash
+      changed_when: true
+      when: enhanced_proxy_nginx_snapshot.stdout is defined
+
+    - name: Reload the restored config if a reload already happened
+      ansible.builtin.systemd:
+        name: nginx
+        state: reloaded
+      when: enhanced_proxy_nginx_t0 is defined and enhanced_proxy_nginx_t0.stdout is defined
+
+    - name: Fail loudly
+      ansible.builtin.fail:
+        msg: >-
+          enhanced_proxy_nginx failed on {{ inventory_hostname }}
+          ({{ ansible_failed_task.name | default('?') }}: {{ ansible_failed_result.msg | default('') }}
+          {{ ansible_failed_result.stderr | default('') }}).
+          Restored {{ enhanced_proxy_nginx_snapshot.stdout | default('nothing (no snapshot taken)') }}.
+
+# A run that changed nothing keeps no snapshot, so no-op runs never rotate
+# out the one taken before a real change.
+- name: Drop the snapshot when nothing changed
+  ansible.builtin.file:
+    path: "{{ enhanced_proxy_nginx_snapshot.stdout }}"
+    state: absent
+  changed_when: false
+  when:
+    - enhanced_proxy_nginx_snapshot.stdout is defined
+    - not (enhanced_proxy_nginx_changed | default(false) | bool)
+
+- name: Ensure nginx is running and enabled
+  ansible.builtin.systemd:
+    name: nginx
+    state: started
+    enabled: true
+
+- name: Rollback instructions
+  ansible.builtin.debug:
+    msg:
+      - "Changed: {{ enhanced_proxy_nginx_changed | default(false) }}; snapshot: {{ enhanced_proxy_nginx_snapshot.stdout | default('none (check mode)') }}"
+      - "Restore (SSH only): sudo find /etc/nginx -mindepth 1 -maxdepth 1 ! -name backups ! -name ssl -exec rm -rf {} +"
+      - >-
+        Then:  sudo tar xzf {{ enhanced_proxy_nginx_snapshot.stdout | default('<snapshot>') }} -C /
+        && sudo restorecon -R /etc/nginx; sudo nginx -t && sudo systemctl reload nginx

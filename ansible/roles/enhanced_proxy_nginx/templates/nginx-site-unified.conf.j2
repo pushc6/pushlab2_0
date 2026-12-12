@@ -2,6 +2,7 @@
 # Proxy configuration for: {{ item.description }}
 # Service: {{ item.name }} | Domain: {{ item.domain }}
 # Proxy Mode: {{ item.proxy_mode | default(enhanced_proxy_nginx_role_config.mode) | upper }}
+{% import 'macros.j2' as m with context %}
 
 {% set ssl_config = ssl_certificates[item.ssl_domain] %}
 {% set proxy_mode = item.proxy_mode | default(enhanced_proxy_nginx_role_config.mode) %}
@@ -33,6 +34,14 @@ server {
     ssl_session_cache shared:SSL_{{ item.domain | replace('.', '_') | replace('-', '_') }}:10m;
     ssl_session_timeout {{ enhanced_proxy_nginx_ssl_session_timeout | default('1d') }};
     ssl_session_tickets {{ enhanced_proxy_nginx_ssl_session_tickets | default('off') }};
+{% if item.ssl_stapling | default(false) | bool %}
+
+    # SSL Stapling (OCSP)
+    ssl_stapling on;
+    ssl_stapling_verify on;
+    resolver {{ item.ssl_stapling_resolver | default('8.8.8.8 8.8.4.4 valid=300s') }};
+    resolver_timeout 5s;
+{% endif %}
 {% if item.cloudflare_origin_pull is defined %}
 
     # Cloudflare Authenticated Origin Pulls (zone-level, Cloudflare's certificate).
@@ -147,8 +156,12 @@ server {
     gzip_vary on;
     gzip_proxied any;
     gzip_comp_level 6;
-    gzip_types text/plain text/css text/xml text/javascript application/json application/javascript application/xml+rss application/rss+xml application/atom+xml image/svg+xml text/javascript application/x-font-ttf font/opentype;
+    gzip_types text/plain text/css text/xml text/javascript application/json application/javascript application/xml+rss application/rss+xml application/atom+xml image/svg+xml application/x-font-ttf font/opentype;
     {% endif %}
+{% endif %}
+{% if item.extra_locations is defined %}
+
+{{ item.extra_locations | indent(4, first=true) }}
 {% endif %}
     
     location / {
@@ -216,13 +229,13 @@ server {
         proxy_send_timeout {{ item.proxy_timeout | default(enhanced_proxy_nginx_traditional_proxy_config.proxy_timeout | default('60s')) }};
         proxy_read_timeout {{ item.proxy_timeout | default(enhanced_proxy_nginx_traditional_proxy_config.proxy_timeout | default('60s')) }};
         proxy_buffering {{ enhanced_proxy_nginx_traditional_proxy_config.proxy_buffering | default('off') }};
-        client_max_body_size {{ enhanced_proxy_nginx_traditional_proxy_config.client_max_body_size | default('100M') }};
+        client_max_body_size {{ item.client_max_body_size | default(enhanced_proxy_nginx_traditional_proxy_config.client_max_body_size | default('100M')) }};
 {% else %}
         proxy_connect_timeout {{ enhanced_proxy_nginx_config.proxy_timeout | default(enhanced_proxy_nginx_proxy_timeout | default('60s')) }};
         proxy_send_timeout {{ enhanced_proxy_nginx_config.send_timeout | default(enhanced_proxy_nginx_proxy_timeout | default('60s')) }};
         proxy_read_timeout {{ enhanced_proxy_nginx_config.read_timeout | default(enhanced_proxy_nginx_proxy_timeout | default('60s')) }};
         proxy_buffering {{ enhanced_proxy_nginx_config.proxy_buffering | default('off') }};
-        client_max_body_size {{ enhanced_proxy_nginx_config.client_max_body_size | default(enhanced_proxy_nginx_client_max_body_size | default('100M')) }};
+        client_max_body_size {{ item.client_max_body_size | default(enhanced_proxy_nginx_config.client_max_body_size | default(enhanced_proxy_nginx_client_max_body_size | default('100M'))) }};
 {% endif %}
         proxy_redirect off;
         
@@ -263,7 +276,7 @@ server {
 {% endif %}
     
 {% if proxy_mode == 'traditional' and enhanced_proxy_nginx_traditional_proxy_config.enable_status_page | default(false) %}
-    # Status page for enhanced_proxy_nginx_monitoring (restricted)
+    # Status page for monitoring (restricted)
     location /nginx_status {
         stub_status on;
         access_log off;
@@ -284,6 +297,7 @@ server {
     access_log off;
 {% else %}
     access_log /var/log/nginx/{{ item.domain }}.access.log;
+{{ m.vlogs_line(item) -}}
 {% endif %}
     
 {% if proxy_mode == 'traditional' and not enhanced_proxy_nginx_traditional_proxy_config.enable_error_logs | default(true) %}

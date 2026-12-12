@@ -19,10 +19,16 @@ service_proxy_overrides:
 #   esxi    -> 10.37.70.17, vsphere -> 10.37.70.14 (stale IPs; mgmt is VLAN 10,
 #              unreachable from this host by design — use 10.37.10.x directly)
 # Matching records were also dropped from hosts_registry.yml public_dns_records.
+#
+# Retired 2026-12-12 (backends gone, 502; decision C of the proxies-under-Ansible
+# plan): readarr, scrypted, prusabawt.
 enhanced_proxy_nginx_retired_domains:
   - aap.push-lab.com
   - esxi.push-lab.com
   - vsphere.push-lab.com
+  - readarr.push-lab.com
+  - scrypted.push-lab.com
+  - prusabawt.push-lab.com
 
 # OAuth2-Proxy server settings (used only for OAuth2 mode services)
 enhanced_proxy_nginx_oauth2_proxy_host: "10.37.70.25"
@@ -69,6 +75,12 @@ ssl_certificates:
     cert_path: "/etc/nginx/ssl/push-lab.com/push-lab.com.fullchain.cer"
     key_path: "/etc/nginx/ssl/push-lab.com/push-lab.com.key"
     dhparam_path: "/etc/nginx/ssl/push-lab.com/dhparams.pem"
+
+  # Issued by a host-local acme.sh cron (/root/.acme.sh/ryanpampush.com_ecc), not
+  # acme_sh_certificates. The .cer holds the full chain.
+  ryanpampush.com:
+    cert_path: "/etc/nginx/ssl/ryanpampush.com/ryanpampush.com.cer"
+    key_path: "/etc/nginx/ssl/ryanpampush.com/ryanpampush.com.key"
 
   rangernet.dev:
     cert_path: "/etc/nginx/ssl/rangernet.dev/rangernet.dev.fullchain.cer"
@@ -123,8 +135,6 @@ oauth2_services:
     # Traditional proxy specific options
     allowed_ips: [] # Empty = allow all
     allow_http: false # Force HTTPS
-    enable_caching: true # Override default caching
-    cache_valid_time: "5m" # Short cache for dashboard
 
   - name: "truenas"
     domain: "truenas.push-lab.com"
@@ -152,13 +162,11 @@ oauth2_services:
     proxy_mode: "traditional" # Traditional proxy mode
     ssl_domain: "push-lab.com"
     description: "Grafana Monitoring Dashboard"
-    category: "enhanced_proxy_nginx_monitoring"
+    category: "monitoring"
     health_check: "/api/health"
     custom_headers:
-      X-Service-Type: "enhanced_proxy_nginx_monitoring"
+      X-Service-Type: "monitoring"
       X-Environment: "production"
-    # Traditional proxy with caching disabled for real-time data
-    enable_caching: false
 
   - name: "semaphore"
     domain: "semaphore.push-lab.com"
@@ -170,7 +178,6 @@ oauth2_services:
     description: "Semaphore Ansible UI"
     category: "automation"
     health_check: "/api/ping"
-    enable_caching: false
 
   # Fronts Komodo so Gitea (VLAN80) can deliver Renovate-merge webhooks to it:
   # gitea -> nginx-internal:443 is permitted cross-VLAN, but gitea -> komodo:9120
@@ -186,8 +193,7 @@ oauth2_services:
     description: "Komodo GitOps deploy engine"
     category: "automation"
     health_check: "/"
-    enable_caching: false
-    client_max_body_size: "25M" # webhook payloads
+    client_max_body_size: "100M" # what live serves; the old 25M was never applied
 
   # Bifrost LLM gateway (docker-internal stack `bifrost`). Traditional mode: API clients
   # send Bearer virtual keys and can't do OAuth2; Bifrost has its own admin login.
@@ -202,7 +208,6 @@ oauth2_services:
     description: "Bifrost LLM gateway"
     category: "ai"
     health_check: "/health"
-    enable_caching: false
     proxy_timeout: "600s"
 
   - name: "tracearr"
@@ -215,7 +220,6 @@ oauth2_services:
     description: "Tracearr"
     category: "media"
     health_check: "/health" # tracearr serves /health; matches the live vhost
-    enable_caching: false
 
   - name: "lidarr"
     domain: "lidarr.push-lab.com"
@@ -257,19 +261,6 @@ oauth2_services:
       - "10.37.0.0/16"
       - "192.168.0.0/16"
 
-  - name: "prusabawt"
-    domain: "prusabawt.push-lab.com"
-    backend_host: "10.37.70.7"
-    backend_port: "8083"
-    auth_type: "none" # Backend handles its own auth
-    proxy_mode: "traditional" # Traditional proxy mode
-    ssl_domain: "push-lab.com"
-    description: "Prusabawt Discord bot"
-    category: "discord bot"
-    health_check: "/"
-    allowed_ips: [] # Empty = allow all
-    allow_http: false # Force HTTPS
-
   - name: "medianotifier"
     domain: "medianotifier.push-lab.com"
     backend_host: "10.37.70.7"
@@ -285,9 +276,196 @@ oauth2_services:
     # per-client rate limits; appended, a LAN client could choose that address.
     overwrite_forwarded_for: true
     health_check: "/healthz"
-    enable_caching: false
     allowed_ips: [] # Empty = allow all
     allow_http: false # Force HTTPS
+
+  # Moved from the old oauth2_vars.yml (legacy role removed 2026-12-12). Until
+  # then they were an older render: re-rendering adds HSTS preload,
+  # Referrer-Policy, X-Forwarded-Host/Port and X-Proxy-Mode and drops OCSP
+  # stapling with resolver 8.8.8.8 (approved, decision C).
+  - name: "sab"
+    domain: "sab.push-lab.com"
+    backend_host: "10.37.70.7"
+    backend_port: "8085"
+    auth_type: "simple"
+    proxy_mode: "oauth2"
+    ssl_domain: "push-lab.com"
+    description: "SABnzbd"
+    category: "usenet"
+    health_check: "/ping"
+
+  - name: "zwave"
+    domain: "zwave.push-lab.com"
+    backend_host: "10.37.50.12"
+    backend_port: "8091"
+    auth_type: "simple"
+    proxy_mode: "oauth2"
+    ssl_domain: "push-lab.com"
+    description: "Z-Wave JS UI"
+    category: "smarthome"
+    health_check: "/ping"
+
+  - name: "zigbee"
+    domain: "zigbee.push-lab.com"
+    backend_host: "10.37.50.12"
+    backend_port: "8080"
+    auth_type: "simple"
+    proxy_mode: "oauth2"
+    ssl_domain: "push-lab.com"
+    description: "Zigbee2MQTT"
+    category: "smarthome"
+    health_check: "/ping"
+
+  # Gitea web + container registry. OAuth2 mode with auth_type none: the
+  # oauth2-proxy helper locations are included, but / is not behind a login
+  # (Gitea has its own; git clients and the registry can't do OAuth2).
+  # SSH (:2222) is a stream forward, see enhanced_proxy_nginx_stream_forwards.
+  - name: "git"
+    domain: "git.push-lab.com"
+    backend_host: "10.37.80.4"
+    backend_port: "3000"
+    auth_type: "none"
+    proxy_mode: "oauth2"
+    ssl_domain: "push-lab.com"
+    description: "Git Server"
+    category: "code"
+    health_check: "/ping"
+    ssl_stapling: true
+    extra_locations: |
+      # Docker container registry — optimized for large parallel uploads
+      location /v2/ {
+          proxy_pass http://10.37.80.4:3000;
+          proxy_set_header Host $host;
+          proxy_set_header X-Real-IP $remote_addr;
+          proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+          proxy_set_header X-Forwarded-Proto $scheme;
+          proxy_set_header X-Forwarded-Host $host;
+          proxy_set_header X-Forwarded-Port $server_port;
+
+          # Critical for container registry
+          proxy_request_buffering off;    # stream uploads directly to Gitea
+          proxy_buffering off;            # stream responses back
+          client_max_body_size 0;         # unlimited — layers can be any size
+
+          # Generous timeouts for large layer transfers
+          proxy_connect_timeout 60s;
+          proxy_send_timeout 900s;
+          proxy_read_timeout 900s;
+
+          proxy_http_version 1.1;
+          proxy_redirect off;
+      }
+
+  - name: "zero"
+    kind: "direct"
+    domain: "zero.push-lab.com"
+    backend_host: "10.37.70.25"
+    backend_port: "3000"
+    ssl_domain: "push-lab.com"
+    description: "zero"
+    http2_directive: false # live file never had one; HTTP/2 is off by default
+    resolver: "10.37.70.1:53"
+
+  # Immich. raw: its shape (server-level proxy headers with Host $http_host,
+  # 50000M uploads, 600s timeouts plus send_timeout, its own ECDHE/DHE cipher
+  # list, HSTS without includeSubDomains, no per-vhost logs) shares nothing with
+  # the other kinds; reproducing its directive order would take ~8 one-off knobs.
+  - name: "digx"
+    kind: "raw"
+    domain: "digx.push-lab.com"
+    file: "digx.push-lab.com.conf"
+    backend_host: "10.37.70.25"
+    backend_port: "2283"
+    description: "Immich (photos)"
+    raw_reason: "Immich-specific server-level proxy settings and cipher list (see group_vars)"
+    server_config: |
+      server {
+          server_name digx.push-lab.com;
+
+          listen 443 ssl;
+          # SECURITY NGINX2ROOT: HTTP/2 disabled 2026-11-18 (CVE-2026-123007 + CVE-2026-123633). See enhanced_proxy_nginx_http2_enabled.
+          http2 off;
+
+          # allow large file uploads
+          client_max_body_size 50000M;
+
+          # Set headers
+          proxy_set_header Host              $http_host;
+          proxy_set_header X-Real-IP         $remote_addr;
+          proxy_set_header X-Forwarded-For   $proxy_add_x_forwarded_for;
+          proxy_set_header X-Forwarded-Proto $scheme;
+
+          # enable websockets: http://nginx.org/en/docs/http/websocket.html
+          proxy_http_version 1.1;
+          proxy_set_header   Upgrade    $http_upgrade;
+          proxy_set_header   Connection "upgrade";
+          proxy_redirect     off;
+
+          # set timeout
+          proxy_read_timeout 600s;
+          proxy_send_timeout 600s;
+          send_timeout       600s;
+
+          ssl_certificate /etc/nginx/ssl/push-lab.com/push-lab.com.fullchain.cer;
+          ssl_certificate_key /etc/nginx/ssl/push-lab.com/push-lab.com.key;
+
+          ssl_dhparam /etc/nginx/ssl/push-lab.com/dhparams.pem;
+
+          ssl_session_timeout 1d;
+
+          ssl_protocols TLSv1.2 TLSv1.3;
+          ssl_ciphers {{ enhanced_proxy_nginx_ssl_ciphers_intermediate | join(':') }};
+          ssl_prefer_server_ciphers off;
+
+          add_header Strict-Transport-Security "max-age=63072000" always;
+
+          # OCSP stapling; verify the chain of trust of the OCSP response
+          ssl_stapling on;
+          ssl_stapling_verify on;
+          ssl_trusted_certificate /etc/nginx/ssl/push-lab.com/push-lab.com.fullchain.cer;
+          ssl_session_cache shared:le_nginx_SSL:10m;
+          ssl_session_tickets off;
+
+          resolver 10.37.70.1:53;
+
+          location / {
+             proxy_pass http://10.37.70.25:2283;
+          }
+      }
+
+  # Apex + www landing pages (docker-internal :8180).
+  - name: "push-lab.com-root"
+    kind: "static_root"
+    domain: "push-lab.com"
+    file: "push-lab.com-root.conf"
+    backend_host: "10.37.70.25"
+    backend_port: "8180"
+    ssl_domain: "push-lab.com"
+    description: "Root domain landing page - push-lab.com (internal)"
+
+  - name: "ryanpampush.com-root"
+    kind: "static_root"
+    domain: "ryanpampush.com"
+    file: "ryanpampush.com-root.conf"
+    backend_host: "10.37.70.25"
+    backend_port: "8180"
+    ssl_domain: "ryanpampush.com"
+    description: "Root domain landing page - ryanpampush.com (internal)"
+
+  - name: "rangernet.dev-root"
+    kind: "static_root"
+    domain: "rangernet.dev"
+    file: "rangernet.dev-root.conf"
+    backend_host: "10.37.70.25"
+    backend_port: "8180"
+    ssl_domain: "rangernet.dev"
+    description: "Root domain landing page - rangernet.dev (internal)"
+
+  # :80 catch-all -> https. The 443 catch-all is enhanced_proxy_nginx_blank_default_443.
+  - name: "default"
+    kind: "default_server"
+    file: "default.push-lab.com.conf"
+    description: "Default :80 server"
 
 # Nginx proxy settings (applies to both modes)
 enhanced_proxy_nginx_config:
@@ -342,3 +520,46 @@ enhanced_proxy_nginx_selinux_config:
   verify_config: true
   force_reconfigure: false
   skip_on_disabled: true
+
+# ---------------------------------------------------------------------------
+# Whole-host management (role defaults: all off). See the role README.
+# ---------------------------------------------------------------------------
+
+# Ship access logs to VictoriaLogs (replaces nginx_vlogs_inplace.yml's edits).
+enhanced_proxy_nginx_vlogs_enabled: true
+
+# HTTPS catch-all with a blank page for unknown names and the bare IP
+# (applied 2026-12-12 in a run of its own, after the adoption run).
+enhanced_proxy_nginx_blank_default_443: true
+enhanced_proxy_nginx_blank_default_443_ssl_domain: "push-lab.com"
+
+# /etc/nginx/nginx.conf: near-stock RHEL. Unlike nginx-dmz it does not include
+# conf.d/*.conf (the oauth2 snippets there are included by name).
+enhanced_proxy_nginx_manage_main_conf: true
+enhanced_proxy_nginx_main_conf:
+  worker_processes: auto
+  events:
+    - "worker_connections 1024"
+  main_log_prefix: ""
+  http_directives:
+    - "sendfile            on"
+    - "tcp_nopush          on"
+    - "tcp_nodelay         on"
+    - "keepalive_timeout   65"
+    - "types_hash_max_size 4096"
+  http_includes:
+    - "/etc/nginx/sites-enabled/*.conf"
+
+# Gitea SSH. Semaphore clones push-lab_2_0 over this port
+# (ssh://git@git.push-lab.com:2222), so a broken nginx here blocks Semaphore.
+enhanced_proxy_nginx_stream_forwards:
+  - name: "git"
+    description: "SSH Git access for GIT (Git Server)"
+    listen: 2222
+    backend: "10.37.80.4:2222"
+    proxy_timeout: "300s"
+    proxy_connect_timeout: "5s"
+    proxy_responses: 1
+    allow:
+      - "10.37.0.0/16"
+      - "192.168.0.0/16"

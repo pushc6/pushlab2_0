@@ -1,37 +1,17 @@
 ---
 # tasks/proxy_post_deployment.yml
-# Modular post-deployment verification tasks (FIXED VERSION)
+# Post-deployment verification (read-only; skipped in render mode by the playbook)
 
-- name: Create deployment backup (if enabled)
-  when: deployment_config.create_backup | default(true)
-  block:
-    - name: Create backup directory
-      ansible.builtin.file:
-        path: "/etc/nginx/backups/{{ ansible_date_time.epoch }}"
-        state: directory
-        mode: "0755"
-
-    - name: Backup nginx configuration files
-      ansible.builtin.copy:
-        src: "{{ item }}"
-        dest: "/etc/nginx/backups/{{ ansible_date_time.epoch }}/"
-        remote_src: true
-        backup: true
-        mode: preserve
-      loop:
-        - "/etc/nginx/sites-available"
-        - "/etc/nginx/conf.d"
-      failed_when: false # Backup is opportunistic — directories may not exist yet.
-
-    - name: Display backup location
-      ansible.builtin.debug:
-        msg: "Configuration backup created at: /etc/nginx/backups/{{ ansible_date_time.epoch }}"
+# The pre-write snapshot and the reload (only when something changed, with
+# proof) live in the role (roles/enhanced_proxy_nginx/tasks/apply.yml). The old
+# post-write copy into /etc/nginx/backups/ and the unconditional reload are gone.
 
 - name: Perform nginx configuration test
   ansible.builtin.command: nginx -t
   register: nginx_config_test
   changed_when: false
   failed_when: false
+  check_mode: false # read-only; otherwise --check printed PASSED without running it
   when: deployment_config.test_nginx_config | default(true)
 
 - name: Display nginx configuration test results
@@ -50,29 +30,25 @@
 
 - name: Verify deployed configuration files
   ansible.builtin.stat:
-    path: "{{ nginx_sites_available | default('/etc/nginx/sites-available') }}/{{ item.domain }}.conf"
+    path: "{{ enhanced_proxy_nginx_sites_available | default('/etc/nginx/sites-available') }}/{{ item.file }}"
   register: deployed_configs
-  loop: "{{ filtered_oauth2_services }}"
+  loop: "{{ enhanced_proxy_nginx_filtered_services }}"
+  loop_control:
+    label: "{{ item.file }}"
 
 - name: Display deployment verification
   ansible.builtin.debug:
     msg:
       - "Configuration files deployed:"
-      - "{{ deployed_configs.results | selectattr('stat.exists') | map(attribute='item.domain') | list }}"
+      - "{{ deployed_configs.results | selectattr('stat.exists') | map(attribute='item.file') | list }}"
       - "Failed deployments:"
-      - "{{ deployed_configs.results | rejectattr('stat.exists') | map(attribute='item.domain') | list | default(['None']) }}"
+      - "{{ deployed_configs.results | rejectattr('stat.exists') | map(attribute='item.file') | list | default(['None']) }}"
 
 - name: Restart nginx if requested
   ansible.builtin.systemd:
     name: nginx
     state: restarted
   when: deployment_config.restart_nginx | default(false)
-
-- name: Reload nginx (default action)
-  ansible.builtin.systemd:
-    name: nginx
-    state: reloaded
-  when: not (deployment_config.restart_nginx | default(false))
 
 - name: Verify nginx is running
   ansible.builtin.systemd:
@@ -121,20 +97,3 @@
         else ' ❌' if 'FAILED' in oauth2_status_msg
         else ''
       }}
-
-# FIXED deployment summary generation with safe variables
-- name: Generate deployment summary report
-  ansible.builtin.template:
-    src: deployment_summary.j2
-    dest: "/tmp/oauth2_deployment_summary_{{ ansible_date_time.epoch }}.txt"
-    mode: "0644"
-  vars:
-    deployment_timestamp: "{{ ansible_date_time.iso8601 }}"
-    deployed_services: "{{ filtered_oauth2_services }}"
-    nginx_test_result: "{{ nginx_config_test | default({}) }}"
-    # Create a safe oauth2_test_result that always has the expected structure
-    oauth2_test_result:
-      status: "{{ oauth2_status_code | default(0) }}"
-      msg: "{{ oauth2_status_msg | default('Not tested') }}"
-      failed: "{{ true if 'FAILED' in oauth2_status_msg | default('') else false }}"
-  when: deployment_config.create_summary_report | default(true)
