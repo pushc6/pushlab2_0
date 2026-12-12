@@ -310,6 +310,13 @@ opnsense_firewall_terraform_rules:
 #   port: 3306
 #   interface: vlan10  # Specific VLAN interface
 
+# Old descriptions of rules that were renamed or removed. The role matches rules
+# by description, so without this a rename leaves the old rule behind.
+opnsense_firewall_retired_rules:
+  # Earlier names of "SSH from Semaphore to DNS02 (cross-VLAN)" (renamed in a45cab8).
+  - "Allow Semaphore SSH to DNS02 in Trusted VLAN"
+  - "Allow Semaphore SSH to DNS02 (multi-homed; reached via App VLAN)"
+
 # Host-specific rules (optional)
 # Override per-host in host_vars/<hostname>/firewall.yml
 opnsense_firewall_host_specific_rules: []
