@@ -75,13 +75,14 @@ One card per machine. vCPU and RAM numbers are what the guest sees (live). **Man
 
 ### nginx (nginx-dmz) — 10.37.70.5
 - **Role:** public reverse proxy. nginx :80/:443/:8883 (MQTTS stream), postfix :25, CrowdSec agent + nftables bouncer.
-- **OS:** RHEL 9.9; the hostname reports `nginx-dmz`.
-- **IaC coverage:** only 2 vhosts are in IaC; the rest are hand-managed. See [ingress](07-ingress-auth-tls.md).
+- **OS:** RHEL 9.9, nginx.org 1.30.9; the hostname reports `nginx-dmz` (inventory host `nginx`, group `nginxdmz`). SELinux disabled.
+- **Ansible:** fully managed since 2026-12-12: `deploy_proxy_enhanced.yml -e target_group=nginxdmz` (role `enhanced_proxy_nginx`), plus `deploy_mqtt_proxy.yml` for the :8883 stream. Access logs → VictoriaLogs (`job="nginx"`). See [ingress](07-ingress-auth-tls.md#how-the-proxies-are-managed-since-2026-12-12).
 
 ### nginx-internal — 10.37.70.24
 - **Role:** internal reverse proxy with Keycloak/oauth2-proxy SSO. Also the git SSH stream :2222 and MQTTS :8883.
 - **Reachability:** the target of Tailscale subnet route /32 (VPS → Gitea).
-- **Ansible:** `deploy_proxy_enhanced.yml`, `deploy_oauth2_proxy.yml`, `deploy_mqtt_proxy.yml`.
+- **OS:** RHEL 9.9, nginx.org 1.30.9. SELinux enforcing, `httpd_can_network_connect=on`.
+- **Ansible:** fully managed since 2026-12-12: `deploy_proxy_enhanced.yml -e target_group=nginx_internal` (role `enhanced_proxy_nginx`; also renders the :2222 git stream), plus `deploy_mqtt_proxy.yml` for :8883. Access logs → VictoriaLogs (`job="nginx"`). The legacy `deploy_oauth2_proxy.yml` / `oauth2_proxy_nginx` role were removed.
 
 ### crowdsec — 10.37.70.26, Tailscale 100.91.248.91
 - **Role:** CrowdSec LAPI :8080 on PostgreSQL, Prometheus metrics :6060.
