@@ -122,8 +122,8 @@
           changed_when: false
 
         # Workers are told apart by PID, not start time: `ps -o lstart` is derived
-        # from boot time and reads up to ~1 s early (it failed a good reload in
-        # nginx_vlogs_inplace.yml).
+        # from boot time and reads up to ~1 s early (it failed a good reload in the
+        # 2026-12-12 in-place vlogs run on nginx-dmz).
         - name: Record the reload time and the current worker PIDs
           ansible.builtin.shell: |
             set -o pipefail

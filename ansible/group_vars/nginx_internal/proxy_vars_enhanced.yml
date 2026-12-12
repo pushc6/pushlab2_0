@@ -525,7 +525,7 @@ enhanced_proxy_nginx_selinux_config:
 # Whole-host management (role defaults: all off). See the role README.
 # ---------------------------------------------------------------------------
 
-# Ship access logs to VictoriaLogs (replaces nginx_vlogs_inplace.yml's edits).
+# Ship access logs to VictoriaLogs (Alloy on docker-internal, :1515/udp).
 enhanced_proxy_nginx_vlogs_enabled: true
 
 # HTTPS catch-all with a blank page for unknown names and the bare IP
