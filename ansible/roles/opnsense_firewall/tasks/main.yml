@@ -87,6 +87,7 @@
     source_net: "{{ item.0.source }}"
     destination_net: "{{ item.0.destination }}"
     destination_port: "{{ item.0.port }}"
+    action: "{{ item.0.action | default('pass') }}"
     description: "{{ item.0.description }}{{ ' [' ~ item.1 ~ ']' if item.0.interface is iterable and item.0.interface is not string else '' }}"
     enabled: "{{ firewall_defaults.enabled }}"
     log: "{{ item.0.log | default(firewall_defaults.log) }}"
