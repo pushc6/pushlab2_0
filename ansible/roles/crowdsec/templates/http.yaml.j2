@@ -1,5 +1,8 @@
 # {{ ansible_managed }}
 # CrowdSec HTTP notification plugin
+# One JSON line per decision for VictoriaLogs /insert/jsonline. country/as_name/machine feed
+# the vmalert crowdsec:decisions:count1h record (docker-stacks victoriametrics/rules).
+# as_name goes through toJson (sprig) because AS names can contain quotes.
 
 type: http
 name: http_default
@@ -13,7 +16,7 @@ format: |
 {% raw %}  {{ range . -}}
   {{ $alert := . -}}
   {{ range .Decisions -}}
-  {"_msg":"CrowdSec {{ .Type }} on {{ .Value }}","source_ip":"{{ .Value }}","action":"{{ .Type }}","duration":"{{ .Duration }}","scenario":"{{ .Scenario }}","origin":"{{ .Origin }}","scope":"{{ .Scope }}","alert_id":"{{ $alert.ID }}","created_at":"{{ $alert.CreatedAt }}","source":"crowdsec"}
+  {"_msg":"CrowdSec {{ .Type }} on {{ .Value }}","source_ip":"{{ .Value }}","action":"{{ .Type }}","duration":"{{ .Duration }}","scenario":"{{ .Scenario }}","origin":"{{ .Origin }}","scope":"{{ .Scope }}","alert_id":"{{ $alert.ID }}","created_at":"{{ $alert.CreatedAt }}","machine":"{{ $alert.MachineID }}","country":"{{ $alert.Source.Cn }}","as_name":{{ $alert.Source.AsName | toJson }},"as_number":"{{ $alert.Source.AsNumber }}","source":"crowdsec"}
   {{ end -}}
   {{ end -}}{% endraw %}
 

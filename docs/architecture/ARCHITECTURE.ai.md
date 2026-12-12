@@ -142,7 +142,7 @@ Pinning: `image:tag@sha256` (Renovate). Ports are host ports. Storage tiers: `sa
 |---|---|
 | komodo | Core :9120 + mongo 8.3 → komodo.push-lab.com |
 | semaphore | host network :3004, SQLite → semaphore.push-lab.com |
-| observability | grafana :3002 (san, Keycloak OAuth) → grafana.push-lab.com; victoriametrics :8428 (also 8089, 2003, 4242); victorialogs :9428 (san, 30d) → logs.rangernet.dev; alloy syslog :1514 tcp/udp, UI :12345; influxdb2 :8086 (san) |
+| observability | grafana :3002 (san, Keycloak OAuth) → grafana.push-lab.com; victoriametrics :8428 (also 8089, 2003, 4242; 400d) + vmalert :8880 (LogsQL recording rules → security metrics); victorialogs :9428 (san, 30d) → logs.rangernet.dev; alloy syslog :1514 tcp/udp, UI :12345 (config in docker-stacks, `_stream_fields=job,hostname,app,log_type`); Grafana Security folder + alerts are provisioned from docker-stacks, alerts → apprise-api 10.37.70.7:8000; influxdb2 :8086 (san) |
 | mqtt | mosquitto :1883 (behind MQTTS :8883 on both proxies; host mqtt.rangernet.dev) |
 | auth | oauth2-proxy :4180 (keycloak-oidc, cookie domain `.push-lab.com`) |
 | llm gateway | bifrost :8081 (UI-managed providers, SQLite in named vol `bifrost-data`; secrets in Komodo env) → switchboard.push-lab.com (traditional, 600s proxy timeout) |
