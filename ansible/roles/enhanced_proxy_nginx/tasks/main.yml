@@ -76,8 +76,14 @@
       - item.kind in enhanced_proxy_nginx_kind_templates
       - item.kind not in enhanced_proxy_nginx_backend_kinds
         or (item.backend_host is defined and item.backend_port is defined and item.domain is defined)
-      - item.kind not in (enhanced_proxy_nginx_backend_kinds + ['blank_443'])
+      - item.kind not in enhanced_proxy_nginx_upstream_kinds
+        or (item.domain is defined
+            and (item.upstream is defined or (item.backend_host is defined and item.backend_port is defined)))
+      - item.kind not in (enhanced_proxy_nginx_backend_kinds + enhanced_proxy_nginx_upstream_kinds + ['blank_443'])
         or (item.ssl_domain is defined and item.ssl_domain in ssl_certificates)
+      - item.upstream is not defined
+        or enhanced_proxy_nginx_upstreams | length == 0
+        or item.upstream in (enhanced_proxy_nginx_upstreams | map(attribute='name') | list)
       - item.kind != 'raw' or item.server_config is defined
     fail_msg: "Service {{ item.name }} (kind {{ item.kind }}) is missing required keys or names an unknown ssl_domain"
     quiet: true
@@ -119,6 +125,7 @@
       - "Services without OAuth2: {{ enhanced_proxy_nginx_traditional_mode_services | map(attribute='name') | list }}"
       - "Other kinds: {{ enhanced_proxy_nginx_filtered_services | rejectattr('kind', 'eq', 'proxy') | map(attribute='name') | list }}"
       - "nginx.conf managed: {{ enhanced_proxy_nginx_manage_main_conf }}; stream forwards: {{ enhanced_proxy_nginx_stream_forwards | length }}"
+      - "upstreams: {{ enhanced_proxy_nginx_upstreams | map(attribute='name') | list }}; options-ssl managed: {{ enhanced_proxy_nginx_manage_options_ssl }}"
       - "Retired files: {{ enhanced_proxy_nginx_retired_files }}"
 
 - name: Render to the controller

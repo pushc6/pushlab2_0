@@ -1,0 +1,50 @@
+# {{ ansible_managed }}
+# Proxy configuration for: {{ item.description | default(item.name) }}
+# Service: {{ item.name }} | Domain: {{ item.domain }} | Kind: upstream_proxy
+# ssl_profile: {{ item.ssl_profile | default('options_ssl') }} (options_ssl: certbot include at
+# the bottom; inline_stapled: stapled SSL at the top).
+{% import 'macros.j2' as m with context %}
+{% set ssl_config = ssl_certificates[item.ssl_domain] %}
+{% set profile = item.ssl_profile | default('options_ssl') %}
+server {
+    listen 443 ssl;
+{{ m.http2() -}}
+    server_name {{ item.domain }};
+{% if profile == 'inline_stapled' %}
+
+{{ m.ssl_inline_stapled(ssl_config) -}}
+{% endif %}
+{% if item.hsts is defined %}
+    add_header Strict-Transport-Security "{{ item.hsts }}" always;
+{% endif %}
+
+    location /.well-known {
+        alias /var/www/.well-known;
+    }
+
+    location / {
+{% for d in item.location_directives | default(enhanced_proxy_nginx_upstream_proxy_location_directives) %}
+        {{ d }};
+{% endfor %}
+        proxy_pass {{ m.target(item) }};
+{% for d in item.location_directives_after | default([]) %}
+        {{ d }};
+{% endfor %}
+    }
+{% if profile == 'options_ssl' %}
+
+{{ m.ssl_options(ssl_config) -}}
+{% endif %}
+{% if item.per_vhost_logs | default(true) | bool %}
+
+{{ m.logs(item) -}}
+{% endif %}
+}
+{% if item.http_redirect_server | default(false) | bool %}
+
+server {
+    listen 80;
+    server_name {{ item.domain }};
+    return 301 https://$server_name$request_uri;
+}
+{% endif %}

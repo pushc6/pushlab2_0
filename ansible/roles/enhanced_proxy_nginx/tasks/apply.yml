@@ -3,8 +3,9 @@
 # Real run (also --check). Safety, per host:
 #   1. `nginx -t` must pass before anything is written (else the live tree is
 #      already broken: stop).
-#   2. /etc/nginx (minus backups/) is tarred to /root/nginx-pre-role-<epoch>.tgz,
-#      mode 0600 (it holds ssl/); the newest enhanced_proxy_nginx_keep_snapshots stay.
+#   2. /etc/nginx (minus backups/; plus the options-ssl include when the role
+#      manages it) is tarred to /root/nginx-pre-role-<epoch>.tgz, mode 0600 (it
+#      holds ssl/); the newest enhanced_proxy_nginx_keep_snapshots stay.
 #   3. Writes, links and removals run in a block. Then `nginx -t`, reload, and
 #      proof that the reload took (new worker PIDs, no [emerg] since). Any failure
 #      restores the tar, reloads if a reload already happened, and fails the play.
@@ -36,11 +37,15 @@
     set -euo pipefail
     umask 077
     f=/root/nginx-pre-role-$(date +%s).tgz
-    tar czf "$f" --exclude=etc/nginx/backups -C / etc/nginx
+    tar czf "$f" --exclude=etc/nginx/backups -C / etc/nginx {{ enhanced_proxy_nginx_snapshot_extra }}
     ls -1t /root/nginx-pre-role-*.tgz | tail -n +{{ enhanced_proxy_nginx_keep_snapshots | int + 1 }} | xargs -r rm -f
     echo "$f"
   args:
     executable: /bin/bash
+  vars:
+    enhanced_proxy_nginx_snapshot_extra: >-
+      {{ (enhanced_proxy_nginx_options_ssl_path | regex_replace('^/', ''))
+         if enhanced_proxy_nginx_manage_options_ssl | bool else '' }}
   register: enhanced_proxy_nginx_snapshot
   changed_when: false # bookkeeping; a run that changes nothing reports changed=0
   when: not ansible_check_mode
@@ -101,6 +106,7 @@
           {{ [enhanced_proxy_nginx_w_locations | default({}), enhanced_proxy_nginx_w_auth | default({}),
               enhanced_proxy_nginx_w_logout | default({}), enhanced_proxy_nginx_w_trad | default({}),
               enhanced_proxy_nginx_w_cache | default({}), enhanced_proxy_nginx_w_stream | default({}),
+              enhanced_proxy_nginx_w_upstreams | default({}), enhanced_proxy_nginx_w_options_ssl | default({}),
               enhanced_proxy_nginx_w_sites | default({}), enhanced_proxy_nginx_w_main | default({}),
               enhanced_proxy_nginx_w_links | default({}), enhanced_proxy_nginx_w_retired | default({}),
               enhanced_proxy_nginx_w_defaults | default({}), enhanced_proxy_nginx_w_oauth2_cleanup | default({})]

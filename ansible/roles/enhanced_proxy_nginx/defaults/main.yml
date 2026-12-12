@@ -135,6 +135,10 @@ enhanced_proxy_nginx_http2_enabled: false
 #   direct         single 443 server, inline stapled SSL, one proxied location
 #   static_root    apex + www landing page: :80 -> https, 443 proxied to a backend
 #   default_server the :80 catch-all (301 to https), optional /stub_status
+#   upstream_proxy 443 vhost proxied to an http-level upstream (nginx-dmz's amp
+#                  family): .well-known alias, location_directives list, ssl_profile
+#   nextcloud      Nextcloud AIO front (:80 -> https, hardened 443, .well-known redirects)
+#   plex           Plex front: X-Plex-* headers, long timeouts, upstream plex_backend
 #   raw            verbatim `server_config`: last resort, justify each use
 # Each kind's file is sites-available/<file>, where file defaults to <domain>.conf.
 enhanced_proxy_nginx_kind_templates:
@@ -143,11 +147,41 @@ enhanced_proxy_nginx_kind_templates:
   static_root: sites/static_root.conf.j2
   default_server: sites/default_server.conf.j2
   blank_443: sites/blank_443.conf.j2
+  upstream_proxy: sites/upstream_proxy.conf.j2
+  nextcloud: sites/nextcloud.conf.j2
+  plex: sites/plex.conf.j2
   raw: sites/raw.conf.j2
 
 # Kinds that proxy to one backend and so need backend_host, backend_port and
 # ssl_domain (validation, SELinux port list).
 enhanced_proxy_nginx_backend_kinds: ["proxy", "direct", "static_root"]
+
+# Kinds that proxy to `upstream` (an enhanced_proxy_nginx_upstreams name) or,
+# without it, to backend_host:backend_port. They need ssl_domain too.
+enhanced_proxy_nginx_upstream_kinds: ["upstream_proxy", "nextcloud", "plex"]
+
+# location / of an upstream_proxy vhost, before proxy_pass (the amp family on
+# nginx-dmz). A service replaces the whole list with location_directives.
+enhanced_proxy_nginx_upstream_proxy_location_directives:
+  - "proxy_http_version 1.1"
+  - 'proxy_set_header Connection ""'
+  - "proxy_set_header X-Real-IP $remote_addr"
+  - "proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for"
+  - "proxy_set_header X-Forwarded-By $server_addr:$server_port"
+  - "proxy_set_header Host $http_host"
+
+# http-level upstreams, rendered into enhanced_proxy_nginx_upstreams_file (that
+# file must be included at http level: nginx-dmz's conf.d/*.conf). Entries:
+#   name, server, keepalive; keepalive_timeout and keepalive_requests default
+#   to 60s / 1000 ('' omits the line). Empty list: the file is left alone.
+enhanced_proxy_nginx_upstreams: []
+enhanced_proxy_nginx_upstreams_file: "/etc/nginx/conf.d/upstreams.conf"
+
+# certbot's shared SSL include (options_ssl profile of upstream_proxy/plex,
+# also included by raw vhosts). certbot isn't installed any more on nginx-dmz,
+# so the role owns the content. Managed: written, and part of the snapshot.
+enhanced_proxy_nginx_manage_options_ssl: false
+enhanced_proxy_nginx_options_ssl_path: "/etc/letsencrypt/options-ssl-nginx.conf"
 
 # Render /etc/nginx/nginx.conf from enhanced_proxy_nginx_main_conf (see
 # templates/nginx.conf.j2 for the keys). Off: nginx.conf is left alone.
