@@ -52,9 +52,9 @@ Split horizon: internal clients resolve app hostnames straight to the LAN proxy 
 
 | Target | Hostnames |
 |---|---|
-| nginx-internal 10.37.70.24 | code, dashboard, digx, dozzle, git, grafana, lidarr, radarr, sab, semaphore, sonarr, switchboard, syno, truenas, zigbee, zwave (`.push-lab.com`), `mqtt.rangernet.dev`. Stale: `readarr` (vhost retired 2026-12-12; the record is still in Technitium and now gets the blank page) |
+| nginx-internal 10.37.70.24 | code, dashboard, digx, dozzle, git, grafana, lidarr, logs, radarr, sab, semaphore, sonarr, switchboard, syno, truenas, zigbee, zwave (`.push-lab.com`), `mqtt.rangernet.dev`. Stale: `readarr` (vhost retired 2026-12-12; the record is still in Technitium and now gets the blank page) |
 | nginx-dmz 10.37.70.5 | auth, cargame-dev, invite, n8n, plex (`.push-lab.com`), cloud / plex / request (`.ryanpampush.com`), `nc.patreons7.club` |
-| Direct | `ha.push-lab.com` → 10.37.70.20, `satisfactory` → .19, `sso` → .7, `teslamate.ryanpampush.com` → .7, `logs.rangernet.dev` → .25 |
+| Direct | `ha.push-lab.com` → 10.37.70.20, `satisfactory` → .19, `sso` → .7, `teslamate.ryanpampush.com` → .7, `logs.rangernet.dev` → .25 (plain http :9428 only; nothing on :443, so use `logs.push-lab.com`) |
 
 Public (internet-facing) records are in Cloudflare; `*.push-lab.com` is a wildcard to the WAN IP. Which names are proxied (orange cloud) and which are DNS-only is in [ingress](07-ingress-auth-tls.md#cloudflare-proxied-status-public-dns-checked-2026-12-12) (checked 2026-12-12). `scrypted.push-lab.com` still has a proxied public record although its vhost is retired.
 

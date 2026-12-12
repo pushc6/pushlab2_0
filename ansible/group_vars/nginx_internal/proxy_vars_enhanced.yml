@@ -246,6 +246,23 @@ oauth2_services:
     category: "logs"
     health_check: "/ping"
 
+  # VictoriaLogs UI + LogsQL API (docker-internal :9428, docker-stacks
+  # docker-internal/victorialogs). VictoriaLogs has no auth of its own and the
+  # logs hold client IPs, so gate it like dozzle. UI: /select/vmui/
+  - name: "logs"
+    domain: "logs.push-lab.com"
+    backend_host: "10.37.70.25"
+    backend_port: "9428"
+    auth_type: "groups"
+    proxy_mode: "oauth2"
+    required_groups:
+      - "admin"
+      - "devops"
+    ssl_domain: "push-lab.com"
+    description: "VictoriaLogs"
+    category: "logs"
+    health_check: "/health"
+
   - name: "synology"
     domain: "synology.push-lab.com"
     backend_host: "10.37.20.4"
