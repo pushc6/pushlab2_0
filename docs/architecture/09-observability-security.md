@@ -7,12 +7,13 @@ flowchart LR
   subgraph sources["Sources"]
     tech["Technitium ns01/ns02<br/>query log exporter"]
     sys["Host / app syslog"]
+    ngx["nginx-dmz, nginx-internal<br/>access logs (vl_json)"]
     cs["CrowdSec LAPI<br/>:6060 metrics"]
     nut["nut-upsd :3493"]
     dmet["dockerd :9323 metrics"]
   end
   subgraph di["docker-internal 10.37.70.25"]
-    alloy["Alloy<br/>:1514 tcp/udp"]
+    alloy["Alloy<br/>:1514 tcp/udp, :1515/udp"]
     vl[("VictoriaLogs :9428<br/>30 d, san tier")]
     vm[("VictoriaMetrics :8428<br/>+ Influx 8089, Graphite 2003, OpenTSDB 4242")]
     influx[("InfluxDB 2 :8086<br/>bucket SensorData")]
@@ -24,6 +25,7 @@ flowchart LR
 
   tech -- syslog --> alloy
   sys -- syslog --> alloy
+  ngx -- "syslog RFC3164, UDP :1515" --> alloy
   alloy -- "Loki push API" --> vl
   cs -- "scrape" --> vm
   cs -- "HTTP notifications (jsonline)" --> vl
@@ -34,9 +36,9 @@ flowchart LR
 
 | Component | Host:port | Notes |
 |---|---|---|
-| Alloy 1.21 | .25:1514 (syslog), :12345 (UI) | Forwards to VictoriaLogs through its Loki-compatible endpoint |
-| VictoriaLogs 1.53 | .25:9428, logs.rangernet.dev | about 22 GB, 30-day retention, san tier |
-| VictoriaMetrics 1.154 | .25:8428 | **Only scrape target is CrowdSec** (`prometheus.yml`). `--vmalert.proxyURL` points at a vmalert that doesn't exist |
+| Alloy 1.22.1 | .25:1514 tcp/udp (syslog), **.25:1515/udp (nginx access logs, RFC3164, JSON body)**, :12345 (UI) | Forwards to VictoriaLogs through its Loki-compatible endpoint. Config: docker-stacks `docker-internal/alloy/config.alloy` |
+| VictoriaLogs 1.55 | .25:9428, logs.rangernet.dev | about 22 GB, 30-day retention, san tier. Jobs include `syslog`, `technitium`, **`nginx`** |
+| VictoriaMetrics 1.158 + vmalert | .25:8428, vmalert :8880 | **Only scrape target is CrowdSec** (`prometheus.yml`). vmalert evaluates LogsQL recording rules against VictoriaLogs every 5 min (docker-stacks `victoriametrics/rules/security.yml`), e.g. `nginx:requests:count5m`, `fw:events:count5m`, `log:rows:count5m` |
 | Grafana 13.2 | .25:3002, grafana.push-lab.com | Datasources: VictoriaMetrics, VictoriaLogs (plugin), InfluxDB |
 | InfluxDB 2 | .25:8086 | UPS metrics from PeaNUT |
 | TeslaMate Grafana | .7:3001 | Separate; reads TeslaMate Postgres |
@@ -48,7 +50,17 @@ flowchart LR
 
 Gaps:
 - No node-exporter or cAdvisor metrics. dockprom was decommissioned and nothing has replaced it.
-- No alert rules (no vmalert, no Alertmanager).
+- No Alertmanager. Alerts are Grafana-provisioned (Security folder) and go to apprise-api.
+
+## nginx access logs
+
+Since 2026-12-12 both proxies send every request to VictoriaLogs as well as to the on-host files (which CrowdSec reads; unchanged).
+
+- **Sender:** the `enhanced_proxy_nginx` role (`enhanced_proxy_nginx_vlogs_enabled: true`, `enhanced_proxy_nginx_vlogs_server: 10.37.70.25:1515`). The http block defines `log_format vl_json` (JSON) and every server block gets `access_log syslog:server=10.37.70.25:1515,facility=local7,tag=nginx,severity=info vl_json;` next to its file log. A per-service `vlogs: false` leaves a vhost out (unused). Stream (mqtt, git SSH) and error logs are **not** shipped.
+- **Fields:** `ts` (nginx finish time; `_time` is Alloy receive time), `server_name` (matched vhost, `_` for the default servers), `vhost` (`$host`, client-supplied), `client_ip`, `method`, `path`, `protocol`, `status`, `bytes_sent`, `request_time`, `upstream_addr`, `upstream_status`, `upstream_response_time`, `ssl_protocol`, `referer`, `user_agent`, `x_forwarded_for`, `cf_connecting_ip`, `cf_ray`. Stream labels: `job="nginx"`, `log_type="access"`, `hostname` (`nginx-dmz` / `nginx-internal`), `app="nginx"`.
+- **Privacy:** `path` is `$request_uri` without the query string and `referer` is cut at `?`, because query strings carry Plex tokens. Paths can still contain share/hold tokens (Nextcloud `/s/…`, medianotifier). Client IPs and user agents are kept for 30 days (accepted 2026-12-12).
+- **Queries:** `server_name` is a field, not a stream label: `{job="nginx"} server_name:="plex.ryanpampush.com" | stats by (ssl_protocol) count()`. `stats by (server_name)` prints `_` as "0". Query the recording rule with `last_over_time(nginx:requests:count5m[15m])`; it's evaluated every 300 s.
+- **Health checks:** `grep -c 'send() failed' /var/log/nginx/error.log` stays 0 on both proxies; `log:rows:count5m{job="nginx"}` > 0. Delivery is UDP, so a lost datagram is a lost row (file and VictoriaLogs counts matched exactly in testing). Port 1515/udp is Docker-published, so anything that can reach docker-internal can forge rows (same as :1514).
 
 ## Security controls
 

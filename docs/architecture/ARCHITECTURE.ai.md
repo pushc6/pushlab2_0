@@ -1,6 +1,6 @@
 # push-lab architecture — AI context file
 
-> Dense reference for LLM agents. Facts were verified on **2026-11-15** against the IaC repo, the `docker-stacks` repo, a live SSH survey and vCenter (read-only).
+> Dense reference for LLM agents. Facts were verified on **2026-11-15** against the IaC repo, the `docker-stacks` repo, a live SSH survey and vCenter (read-only). The nginx proxies, their logging and Cloudflare status were re-verified on **2026-12-12**.
 > Human-oriented versions with diagrams are in `docs/architecture/01-…10-*.md`. Known problems are in `findings.md`.
 > Source tags: `[reg]` = `ansible/group_vars/all/hosts_registry.yml`, `[ds]` = `../docker-stacks`, `[live]` = SSH survey, `[vc]` = vCenter, `[iac]` = this repo.
 > Secrets are never recorded here. Where a secret lives is noted as "Semaphore env", "Komodo env" or ".env".
@@ -88,7 +88,7 @@ Terraform manages only gitea, dns02/ns02 and packer_builder (`terraform/envs/pro
 - Upstream: ControlD 76.76.2.198 / 76.76.10.198. Query logs go as syslog to Alloy 10.37.70.25:1514.
 - Ansible: `ansible/technitium.yml` (Semaphore project 1, template 13). API tokens are Semaphore env `TECHNITIUM_API_TOKEN_NS0X`.
 - Public DNS (Cloudflare) plus split-horizon internal A records:
-  - **nginx-internal (10.37.70.24):** code, dashboard, digx, dozzle, git, grafana, lidarr, prusabawt, radarr, readarr, sab, semaphore, sonarr, switchboard, syno, truenas, zigbee, zwave (all `.push-lab.com`), mqtt.rangernet.dev
+  - **nginx-internal (10.37.70.24):** code, dashboard, digx, dozzle, git, grafana, lidarr, radarr, sab, semaphore, sonarr, switchboard, syno, truenas, zigbee, zwave (all `.push-lab.com`), mqtt.rangernet.dev. Stale record: readarr (vhost retired 2026-12-12)
   - **nginx-dmz (10.37.70.5):** auth, cargame-dev, invite, n8n, plex (`.push-lab.com`); cloud, plex, request (`.ryanpampush.com`); nc.patreons7.club
   - **direct:** ha → 10.37.70.20, satisfactory → .19, sso → .7, teslamate.ryanpampush.com → .7, logs.rangernet.dev → .25
 
@@ -101,8 +101,8 @@ Terraform manages only gitea, dns02/ns02 and packer_builder (`terraform/envs/pro
 | ns02 (vm `dns02`) | .254 on VLANs 10–100; Ansible `10.37.70.254`; reachable from VLAN 20 at 10.37.20.254; gw 10.37.80.1 | AlmaLinux 10.2 | 2/8G | ns02 secondary DNS + standby DHCP | Terraform | `6a9eecc0…` |
 | gitea | 10.37.80.4 | AlmaLinux 10.2 | 8/11G | Gitea 1.24.x (sqlite, :3000, ssh :2222), registry, act_runner `alma` (container `gitea-runner`) | Terraform (prevent_destroy) | (Periphery via docker_hosts) |
 | packer_builder | 10.37.80.5 | AlmaLinux 10 | 12/18G | Native runner label `packer-vm`; Packer 1.11.2, TF 1.7.5 | Terraform | — |
-| nginx (hostname `nginx-dmz`) | 10.37.70.5 | RHEL 9.9 | 4/5.5G | Public reverse proxy :80/:443/:8883, postfix :25 | manual | — |
-| nginx-internal | 10.37.70.24 | RHEL 9.9 | 2/15G | Internal reverse proxy :80/:443, git SSH stream :2222, MQTTS :8883 | manual | — |
+| nginx (hostname `nginx-dmz`) | 10.37.70.5 | RHEL 9.9, nginx 1.30.9 | 4/5.5G | Public reverse proxy :80/:443/:8883, postfix :25. Config fully Ansible (`enhanced_proxy_nginx`, group `nginxdmz`) | manual VM | — |
+| nginx-internal | 10.37.70.24 | RHEL 9.9, nginx 1.30.9 | 2/15G | Internal reverse proxy :80/:443, git SSH stream :2222, MQTTS :8883. Config fully Ansible (`enhanced_proxy_nginx`, group `nginx_internal`) | manual VM | — |
 | crowdsec | 10.37.70.26 | Ubuntu 24.04 | 8/1.9G | CrowdSec LAPI :8080 (Postgres), metrics :6060 | manual | — |
 | raspberrypi-ha (hostname `ai`) | 10.37.50.12 | Debian 12 arm64 | 4/3.7G | zigbee2mqtt :8080, zwavejs :8091/:3000 | manual | `6a2f6006…` |
 | cupsserver | 10.37.50.9 | Debian 12 (Pi Zero 2 W) | 4/0.4G | CUPS :631 | manual | — |
@@ -121,7 +121,7 @@ Ansible roles (site.yml):
 - **gitea:** `mount_data_disk`, `system_hostname`, `gitea`
 - **ns02:** `technitium`
 - **Periphery hosts:** `komodo_periphery` (`komodo-periphery.yml`)
-- **proxies:** `enhanced_proxy_nginx` (`deploy_proxy_enhanced.yml`), `oauth2_proxy_nginx`, `acme_sh` + MQTT stream (`deploy_mqtt_proxy.yml`)
+- **proxies:** `enhanced_proxy_nginx` (`deploy_proxy_enhanced.yml -e target_group=nginx_internal|nginxdmz`; owns all of `/etc/nginx` on both proxies since 2026-12-12), `acme_sh` + MQTT stream (`deploy_mqtt_proxy.yml`). The legacy `oauth2_proxy_nginx` role, `deploy_oauth2_proxy.yml`, `nginx_reverse_proxy_config.yml` and `nginx_vlogs_inplace.yml` are deleted.
 
 ## 5. Services by host [ds][live]
 Pinning: `image:tag@sha256` (Renovate). Ports are host ports. Storage tiers: `san` = NFS `/srv/docker/san/<stack>` on TrueNAS; `local` = `/srv/docker/<stack>` or `/opt/dockerconfigs/<stack>`; `git` = config in the repo.
@@ -142,7 +142,7 @@ Pinning: `image:tag@sha256` (Renovate). Ports are host ports. Storage tiers: `sa
 |---|---|
 | komodo | Core :9120 + mongo 8.3 → komodo.push-lab.com |
 | semaphore | host network :3004, SQLite → semaphore.push-lab.com |
-| observability | grafana :3002 (san, Keycloak OAuth) → grafana.push-lab.com; victoriametrics :8428 (also 8089, 2003, 4242; 400d) + vmalert :8880 (LogsQL recording rules → security metrics); victorialogs :9428 (san, 30d) → logs.rangernet.dev; alloy syslog :1514 tcp/udp, UI :12345 (config in docker-stacks, `_stream_fields=job,hostname,app,log_type`); Grafana Security folder + alerts are provisioned from docker-stacks, alerts → apprise-api 10.37.70.7:8000; influxdb2 :8086 (san) |
+| observability | grafana :3002 (san, Keycloak OAuth) → grafana.push-lab.com; victoriametrics :8428 (also 8089, 2003, 4242; 400d) + vmalert :8880 (LogsQL recording rules → security metrics); victorialogs :9428 (san, 30d) → logs.rangernet.dev; alloy syslog :1514 tcp/udp + **:1515/udp (nginx access logs, RFC3164, JSON body → `job="nginx"`)**, UI :12345 (config in docker-stacks, `_stream_fields=job,hostname,app,log_type`); Grafana Security folder + alerts are provisioned from docker-stacks, alerts → apprise-api 10.37.70.7:8000; influxdb2 :8086 (san) |
 | mqtt | mosquitto :1883 (behind MQTTS :8883 on both proxies; host mqtt.rangernet.dev) |
 | auth | oauth2-proxy :4180 (keycloak-oidc, cookie domain `.push-lab.com`) |
 | llm gateway | bifrost :8081 (UI-managed providers, SQLite in named vol `bifrost-data`; secrets in Komodo env) → switchboard.push-lab.com (traditional, 600s proxy timeout) |
@@ -166,33 +166,36 @@ Every Komodo-managed host runs `komodo-periphery` 2.3.4 on :8120.
 
 ## 6. Ingress / auth / TLS [live][iac]
 Ingress chains:
-- **Public:** Internet → (Cloudflare DNS; proxied status per record: TODO(owner)) → OPNsense WAN NAT → **nginx-dmz 10.37.70.5** :443/:8883 → backend.
-  Upstreams:
+- **Public:** Internet → Cloudflare DNS → OPNsense WAN NAT → **nginx-dmz 10.37.70.5** :443/:8883 → backend.
+  - **Cloudflare (2026-12-12):** proxied = auth, invite, request, amp, cargame-dev, wolfbawt (`.push-lab.com`) + apex push-lab.com, ryanpampush.com (nginx sees Cloudflare IPs; real client in `CF-Connecting-IP`). DNS-only (WAN IP) = plex.push-lab.com, plex.ryanpampush.com, request.ryanpampush.com, cloud.ryanpampush.com, nc.patreons7.club, mqtt.rangernet.dev, and everything else under the `*.push-lab.com` **wildcard** (n8n, speedtest, medianotifier, any made-up name). No public A: bigfile.patreons7.club, rangernet.dev apex.
+  Upstreams (kind in brackets):
   | Host | Backend |
   |---|---|
-  | auth | .7:8082 (Keycloak) |
-  | invite | .7:5690 |
-  | n8n | .7:5678 |
-  | plex.push-lab.com, plex.ryanpampush.com | .7:32400 |
-  | request.push-lab.com | .7:5055 |
-  | request.ryanpampush.com | .7:5055 (+ stale 3579) |
-  | speedtest | .7:3006 |
-  | sso | .7:4180 (nothing listens) |
-  | amp | .19:8080 |
-  | nc.patreons7.club, bigfile.patreons7.club | .28:11000 |
-  | cargame-dev | .25:3000 |
-  | wolfbawt | .25:8000 |
-  | medianotifier | .7:8088 |
-  | apex domains | .25:8180 (caddy) |
-  | MQTTS :8883 | .25:1883 |
+  | auth | .7:8082 (Keycloak) [upstream_proxy] |
+  | invite | .7:5690 [upstream_proxy] |
+  | n8n | .7:5678 [upstream_proxy] |
+  | plex.push-lab.com, plex.ryanpampush.com | .7:32400 [plex; TLS 1.2/1.3 only] |
+  | request.push-lab.com, request.ryanpampush.com | .7:5055 [upstream_proxy] |
+  | speedtest | .7:3006 [raw] |
+  | amp | .19:8080 [upstream_proxy] |
+  | nc.patreons7.club, bigfile.patreons7.club | .28:11000 [nextcloud] |
+  | cargame-dev | .25:3000 [proxy] |
+  | wolfbawt | .25:8000 [upstream_proxy] |
+  | medianotifier | .7:8088 [proxy] |
+  | apex domains | .25:8180 (caddy) [static_root] |
+  | `_` :443 (unknown name/SNI, bare IP) | blank `200` page [default-443.conf] |
+  | MQTTS :8883 | .25:1883 (`deploy_mqtt_proxy.yml`) |
+  - Retired 2026-12-12: sso.push-lab.com.
 - **Internal:** client on VLAN 20 → split-DNS → **nginx-internal 10.37.70.24** :443.
-  - Default `proxy_mode: oauth2`: nginx `auth_request` → oauth2-proxy .25:4180 → Keycloak realm `prod` (group-gated, e.g. dozzle `admin,devops`).
-  - OAuth2 vhosts: sonarr, radarr, lidarr, code, dozzle.
-  - Traditional vhosts: dashboard, truenas, grafana (own OAuth), semaphore, komodo, tracearr, synology, prusabawt, medianotifier, git, sab, readarr, digx, zigbee, zwave, scrypted (→ 10.37.50.23:10443), zero.
-  - Also git SSH stream :2222 → 10.37.80.4:2222, and MQTTS :8883 → .25:1883.
+  - SSO gate (`proxy_mode: oauth2` + `auth_type` ≠ `none`): nginx `auth_request` → oauth2-proxy .25:4180 → Keycloak realm `prod` (group-gated, e.g. dozzle `admin,devops`).
+  - SSO-gated vhosts: sonarr, radarr, lidarr, code, dozzle, sab, zigbee, zwave.
+  - Not gated at the proxy: dashboard, truenas, grafana (own OAuth), semaphore, komodo (100M body), switchboard, tracearr, synology, medianotifier, git (`oauth2` + `auth_type: none`; `/v2/` registry), digx [raw], zero [direct]; apex domains [static_root]; `_` :443 blank page.
+  - Retired: aap, esxi, vsphere (2026-11-15); readarr, prusabawt, scrypted (2026-12-12).
+  - Also git SSH stream :2222 → 10.37.80.4:2222 (`enhanced_proxy_nginx_stream_forwards`), and MQTTS :8883 → .25:1883.
+- **Access logs:** both proxies also send every request as JSON over syslog UDP to Alloy 10.37.70.25:1515 → VictoriaLogs `{job="nginx"}` (fields `server_name`, `status`, `path` (no query string), `client_ip`, `ssl_protocol`, `cf_connecting_ip`, …; `server_name` is a field, not a stream label). Recording rule `nginx:requests:count5m`. On-host file logs unchanged (CrowdSec reads them).
 - **VPS:** nginx :443 serves uptime.push-lab.com → localhost:3001. Komodo Core reaches the VPS Periphery over Tailscale. The VPS reaches internal Gitea through the subnet route to 10.37.70.24.
 - **TLS:** `acme.sh` + Let's Encrypt, DNS-01 through Cloudflare (`dns_cf`; Semaphore env `ACME_CF_*`). Wildcards live at `/etc/nginx/ssl/<domain>`; default key is ec-256, push-lab.com on nginx-internal is RSA-4096. **Only rangernet.dev is issued by Ansible**; the rest were issued by hand on the hosts.
-- Proxy config: `group_vars/nginx_internal/proxy_vars_enhanced.yml`, `oauth2_vars.yml`, `group_vars/nginxdmz/proxy_vars_enhanced.yml` (that file defines only cargame-dev and medianotifier; **all other DMZ vhosts are hand-managed**), `group_vars/reverse_proxies/mqtt.yml`.
+- Proxy config (all of `/etc/nginx`, both proxies): `group_vars/nginx_internal/proxy_vars_enhanced.yml`, `group_vars/nginxdmz/proxy_vars_enhanced.yml` → `deploy_proxy_enhanced.yml -e target_group=…` (Semaphore template 12 "Deploy Proxy Configs", survey `target_group`). Local: `cd ansible && ANSIBLE_PRIVATE_KEY_FILE= ansible-playbook -i inventories/manual deploy_proxy_enhanced.yml -e target_group=<group> -e ansible_user=push` (add `--check --diff` first; it should say `changed=0`). MQTTS: `group_vars/reverse_proxies/mqtt.yml`.
 
 ## 7. Data / storage / backup
 | Mount | Host:path | Source |
@@ -265,9 +268,13 @@ Pipeline details:
    - Core is itself a Komodo stack (`komodo`), so its redeploy always logs "failed".
    - Verify Core's health instead of trusting the status. Komodo is v2.x with PKI auth (passkey dropped).
 6. **enhanced_proxy:**
-   - The role hardcodes a `/health` "OK" stub on every vhost, which shadows any app's own `/health` (e.g. tracearr).
-   - **Never deploy with `-e proxy_mode=traditional`**: it deletes the shared oauth2 configs that the oauth2-mode vhosts include.
-   - Vhosts dropped from the service list are **not** removed automatically. List them in `enhanced_proxy_nginx_retired_domains` (nginx_internal group_vars). `public_dns_records` is documentation only: no playbook applies it, so delete Technitium records by hand.
+   - The role owns **all** of `/etc/nginx` on both proxies (since 2026-12-12). Never hand-edit a proxy: the next run reverts it. `--check --diff` on both groups should report `changed=0`; anything else is drift.
+   - The role hardcodes a `/health` "OK" stub on every unified-template vhost, which shadows any app's own `/health` (e.g. tracearr).
+   - Every service sets its own `proxy_mode`; don't pass `-e proxy_mode=…`. The shared oauth2 snippets are deleted only when no service in the full list is oauth2.
+   - Vhosts dropped from the service list are **not** removed automatically. List them in `enhanced_proxy_nginx_retired_domains` (per group). `public_dns_records` is documentation only: no playbook applies it, so delete Technitium records by hand.
+   - Apply safety: pre-flight `nginx -t`, tar `/root/nginx-pre-role-<epoch>.tgz` (keeps 5), block/rescue restore, reload proven by **worker PIDs** (not `ps -o lstart`, which reads ~1 s early on these hosts). Rollback by hand: `tar -xzf <tgz> -C / && nginx -t && systemctl reload nginx`.
+   - nginx-dmz keeps `enhanced_proxy_nginx_conf_d: oauth2.d` (its `nginx.conf` includes `conf.d/*.conf`) and `remove_default_configs` off (`conf.d/default.conf` is the package file). The `nginx.conf` template keeps the `# BEGIN/END ANSIBLE MANAGED STREAM` markers and a literal `stream {` for `deploy_mqtt_proxy.yml`.
+   - Semaphore clones the repo over `git.push-lab.com:2222`, i.e. through nginx-internal. If a run breaks nginx-internal, restore over SSH, not Semaphore.
 7. **Docker bypasses firewalld:**
    - A published port is reachable from the whole L2/L3 path that OPNsense allows.
    - Bind sensitive ports to 127.0.0.1 or a specific IP.
@@ -285,7 +292,7 @@ Pipeline details:
     - Ansible uses 10.37.70.254. From the admin VLAN 20, only 10.37.20.254 answers SSH; asymmetric routing on a multi-homed host.
     - Test from the same VLAN as the source.
 
-13. **NGINX2ROOT (2026-11-18):** HTTP/2 is intentionally **off** on every nginx proxy. The reasons are CVE-2026-123007 and CVE-2026-123633, which are fixed in nginx **1.31.9**. The switches are the role defaults `enhanced_proxy_nginx_http2_enabled` and `oauth2_proxy_nginx_http2_enabled` (both `false`). Hand-managed vhosts are marked with a `# SECURITY NGINX2ROOT` comment. `/etc/modprobe.d/nginx2root-sctp.conf` blocks SCTP. Don't re-enable HTTP/2 until `nginx -v` reports ≥ 1.31.9 or a vendor backport is installed. See findings A9 and `ansible/nginx2root_mitigation.yml`. **Permanent, keep after the patch:** the `security_baseline` role (site.yml, `reverse_proxies:rangernet-vps`) adds an auditd rule for any exec by nginx workers (`ausearch -k nginx_worker_exec -i`; any hit means likely RCE) and a persistent journal (1G cap).
+13. **NGINX2ROOT (2026-11-18):** HTTP/2 is intentionally **off** on every nginx proxy. The reasons are CVE-2026-123007 and CVE-2026-123633, which are fixed in nginx **1.31.9**. The switch is the role default `enhanced_proxy_nginx_http2_enabled: false` (both proxies run nginx 1.30.9, 2026-12-12). `raw` vhosts carry a `# SECURITY NGINX2ROOT` comment in their vars. `/etc/modprobe.d/nginx2root-sctp.conf` blocks SCTP. Don't re-enable HTTP/2 until `nginx -v` reports ≥ 1.31.9 or a vendor backport is installed. See findings A9 and `ansible/nginx2root_mitigation.yml`. **Permanent, keep after the patch:** the `security_baseline` role (site.yml, `reverse_proxies:rangernet-vps`) adds an auditd rule for any exec by nginx workers (`ausearch -k nginx_worker_exec -i`; any hit means likely RCE) and a persistent journal (1G cap).
 
 ## 10. Where to change things
 | Change | File |
@@ -294,7 +301,9 @@ Pipeline details:
 | New VM | `terraform/envs/prod/prod.tfvars` (+ module `terraform/modules/vm`) → PR to main |
 | Host firewall | `ansible/inventories/*/host_vars/<host>.yml` (`firewall_hardened_*`) via Semaphore |
 | OPNsense rule/alias | `ansible/group_vars/opnsense/vars.yml` → `opnsense.yml` |
-| Internal vhost | `ansible/group_vars/nginx_internal/proxy_vars_enhanced.yml` → `deploy_proxy_enhanced.yml` |
-| DMZ vhost | `ansible/group_vars/nginxdmz/proxy_vars_enhanced.yml` (most existing ones are hand-managed on the host) |
+| Internal vhost | `ansible/group_vars/nginx_internal/proxy_vars_enhanced.yml` → `deploy_proxy_enhanced.yml -e target_group=nginx_internal` |
+| DMZ vhost | `ansible/group_vars/nginxdmz/proxy_vars_enhanced.yml` → `deploy_proxy_enhanced.yml -e target_group=nginxdmz` |
+| Proxy `nginx.conf`, upstreams, stream forwards | `enhanced_proxy_nginx_main_conf` / `enhanced_proxy_nginx_upstreams` / `enhanced_proxy_nginx_stream_forwards` in the same group vars |
+| nginx access-log shipping | sender: role vars `enhanced_proxy_nginx_vlogs_*`; receiver: docker-stacks `docker-internal/alloy/config.alloy` (:1515/udp) |
 | Container change | `docker-stacks/<host>/<stack>/compose` → PR → Komodo webhook |
 | Add Komodo host | `komodo-periphery.yml` + register server (see memory/runbook `docs/dns02-komodo.md`) |

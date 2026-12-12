@@ -93,7 +93,7 @@ The project includes additional roles for:
 - NFS client
 - OPNsense firewall management
 - Technitium DNS (`technitium`)
-- Reverse proxies: NGINX (`enhanced_proxy_nginx`, `oauth2_proxy_nginx`) and Caddy for the DMZ/ECH migration (`caddy_proxy`)
+- Reverse proxies: NGINX (`enhanced_proxy_nginx`, which renders all of `/etc/nginx` on both proxies) and Caddy for the DMZ/ECH migration (`caddy_proxy`)
 - ACME certificate issuance (`acme_sh`)
 - CrowdSec agent/LAPI (`crowdsec`)
 - Tailscale (`tailscale`)
