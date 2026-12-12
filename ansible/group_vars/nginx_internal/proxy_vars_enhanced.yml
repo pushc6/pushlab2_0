@@ -528,9 +528,9 @@ enhanced_proxy_nginx_selinux_config:
 # Ship access logs to VictoriaLogs (replaces nginx_vlogs_inplace.yml's edits).
 enhanced_proxy_nginx_vlogs_enabled: true
 
-# HTTPS catch-all with a blank page for unknown names and the bare IP.
-# Off for the adoption run; turned on in a separate run.
-enhanced_proxy_nginx_blank_default_443: false
+# HTTPS catch-all with a blank page for unknown names and the bare IP
+# (applied 2026-12-12 in a run of its own, after the adoption run).
+enhanced_proxy_nginx_blank_default_443: true
 enhanced_proxy_nginx_blank_default_443_ssl_domain: "push-lab.com"
 
 # /etc/nginx/nginx.conf: near-stock RHEL. Unlike nginx-dmz it does not include
