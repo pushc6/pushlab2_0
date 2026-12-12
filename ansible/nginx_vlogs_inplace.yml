@@ -1,0 +1,237 @@
+---
+# Ship nginx access logs to VictoriaLogs, in place (2026-12-12)
+#
+# Interim playbook. It edits the hand-managed live files on the reverse proxies
+# until the enhanced_proxy_nginx role renders the same lines from its templates.
+# Delete it, and its "ANSIBLE MANAGED VLOGS" markers, once the role owns
+# nginx.conf and every vhost.
+#
+# What it adds:
+#   1. nginx.conf, http block, right after `access_log /var/log/nginx/access.log main;`:
+#      two maps (path and referer without query strings), log_format vl_json and an
+#      http-level `access_log syslog:… vl_json;`. Server blocks without their own
+#      access_log inherit it.
+#   2. Every loaded sites-enabled vhost (edited at its real path, so symlinks keep
+#      pointing at sites-available): after each server-level
+#      `access_log /var/log/nginx/<x>.access.log …;` it adds the same syslog line,
+#      because a vhost-level access_log replaces the inherited ones.
+#      `access_log off`, stream.d and conf.d are left alone.
+#
+# The receiver is Alloy on docker-internal (docker-stacks: docker-internal/alloy,
+# loki.source.syslog "nginx", 1515/udp, RFC3164). Query: {job="nginx"}.
+# No query strings are logged ($request_uri and $http_referer are cut at '?'):
+# they carry Plex tokens.
+#
+# Safety, per host (serial: 1; nginx-internal runs first):
+#   - nginx -t must pass before anything is written.
+#   - /etc/nginx (minus backups/) is tarred to /root/nginx-pre-vlogs-<epoch>.tgz, mode 0600.
+#   - After the edits: nginx -t, reload, then proof that new workers started and no
+#     [emerg] was logged. Any failure restores the tar and fails the play.
+#
+# Manual restore (needs only SSH; the run prints the tar path):
+#   sudo find /etc/nginx -mindepth 1 -maxdepth 1 ! -name backups ! -name ssl -exec rm -rf {} +
+#   sudo tar xzf /root/nginx-pre-vlogs-<epoch>.tgz -C / && sudo nginx -t && sudo systemctl reload nginx
+#
+# Usage:
+#   ansible-playbook -i inventories/manual nginx_vlogs_inplace.yml --check --diff -l nginx-internal.localdomain
+#   ansible-playbook -i inventories/manual nginx_vlogs_inplace.yml -l nginx-internal.localdomain
+#   (local run: add -e ansible_user=push)
+
+- name: Ship nginx access logs to VictoriaLogs (in place)
+  hosts: reverse_proxies
+  become: true
+  gather_facts: false
+  serial: 1
+  order: reverse_sorted # nginx-internal.localdomain before nginx (nginx-dmz)
+  max_fail_percentage: 0
+  tags: ["nginx", "vlogs"]
+  vars:
+    nginx_vlogs_server: "10.37.70.25:1515"
+    nginx_vlogs_access_log: "access_log syslog:server={{ nginx_vlogs_server }},facility=local7,tag=nginx,severity=info vl_json;"
+    # JSON body, in this order. Values are nginx variables; escape=json quotes them.
+    nginx_vlogs_fields:
+      _msg: "$request_method $host$vl_path $status"
+      ts: "$time_iso8601"
+      server_name: "$server_name"
+      vhost: "$host"
+      client_ip: "$remote_addr"
+      method: "$request_method"
+      path: "$vl_path"
+      protocol: "$server_protocol"
+      status: "$status"
+      bytes_sent: "$body_bytes_sent"
+      request_time: "$request_time"
+      upstream_addr: "$upstream_addr"
+      upstream_status: "$upstream_status"
+      upstream_response_time: "$upstream_response_time"
+      ssl_protocol: "$ssl_protocol"
+      referer: "$vl_referer"
+      user_agent: "$http_user_agent"
+      x_forwarded_for: "$http_x_forwarded_for"
+      cf_connecting_ip: "$http_cf_connecting_ip"
+      cf_ray: "$http_cf_ray"
+    nginx_vlogs_json: >-
+      {% for k, v in nginx_vlogs_fields.items() %}"{{ k }}":"{{ v }}"{{ ',' if not loop.last else '' }}{% endfor %}
+    nginx_vlogs_http_block: |
+      map $request_uri  $vl_path    { "~^(?<p>[^?]*)" $p; default $request_uri; }
+      map $http_referer $vl_referer { "~^(?<r>[^?]*)" $r; default ""; }
+      log_format vl_json escape=json '{{ '{' ~ nginx_vlogs_json ~ '}' }}';
+      {{ nginx_vlogs_access_log }}
+    nginx_vlogs_anchor: '^[ \t]*access_log[ \t]+/var/log/nginx/access\.log[ \t]+main;'
+    nginx_vlogs_keep_snapshots: 5
+  tasks:
+    - name: Pre-flight - nginx -t must pass before any write
+      ansible.builtin.command: nginx -t
+      changed_when: false
+      check_mode: false # read-only
+
+    - name: Pre-flight - nginx.conf has exactly one http-level 'access_log … main;' anchor
+      ansible.builtin.command: grep -cE '{{ nginx_vlogs_anchor }}' /etc/nginx/nginx.conf
+      register: nginx_vlogs_anchor_count
+      changed_when: false
+      failed_when: nginx_vlogs_anchor_count.stdout | int != 1
+      check_mode: false # read-only
+
+    - name: Find the real paths of the loaded sites-enabled vhosts
+      ansible.builtin.shell: |
+        set -o pipefail
+        nginx -T 2>/dev/null \
+          | awk '/^# configuration file /{f=$4; sub(/:$/,"",f); print f}' \
+          | grep '^/etc/nginx/sites-enabled/' \
+          | xargs -r readlink -f | sort -u
+      args:
+        executable: /bin/bash
+      register: nginx_vlogs_files
+      changed_when: false
+      failed_when: nginx_vlogs_files.rc != 0 or nginx_vlogs_files.stdout_lines | length == 0
+      check_mode: false # read-only; needed so --check can show the diffs
+
+    - name: Snapshot /etc/nginx before any write
+      ansible.builtin.shell: |
+        set -euo pipefail
+        umask 077
+        f=/root/nginx-pre-vlogs-$(date +%s).tgz
+        tar czf "$f" --exclude=etc/nginx/backups -C / etc/nginx
+        ls -1t /root/nginx-pre-vlogs-*.tgz | tail -n +{{ nginx_vlogs_keep_snapshots + 1 }} | xargs -r rm -f
+        echo "$f"
+      args:
+        executable: /bin/bash
+      register: nginx_vlogs_snapshot
+      changed_when: true
+      when: not ansible_check_mode
+
+    - name: Edit, validate and reload
+      block:
+        - name: Add vl_json format and http-level syslog access_log to nginx.conf
+          ansible.builtin.blockinfile:
+            path: /etc/nginx/nginx.conf
+            marker: "    # {mark} ANSIBLE MANAGED VLOGS"
+            insertafter: "{{ nginx_vlogs_anchor }}"
+            block: "{{ nginx_vlogs_http_block | indent(4, first=true) }}"
+          register: nginx_vlogs_http
+
+        - name: Add the syslog access_log after each server-level file access_log
+          ansible.builtin.replace:
+            path: "{{ item }}"
+            # Idempotent: skipped when the next line is already a syslog access_log.
+            regexp: '^([ \t]*)(access_log[ \t]+/var/log/nginx/[^\s;]+\.access\.log(?:[ \t]+\w+)?[ \t]*;[^\n]*)\n(?![ \t]*access_log[ \t]+syslog:)'
+            replace: '\g<1>\g<2>\n\g<1>{{ nginx_vlogs_access_log }}\n'
+          loop: "{{ nginx_vlogs_files.stdout_lines }}"
+          register: nginx_vlogs_vhosts
+
+        - name: Validate, reload and prove the reload took
+          when:
+            - not ansible_check_mode
+            - nginx_vlogs_http is changed or nginx_vlogs_vhosts is changed
+          block:
+            - name: Test nginx config
+              ansible.builtin.command: nginx -t
+              changed_when: false
+
+            # Workers are told apart by PID, not start time: `ps -o lstart` is derived
+            # from boot time and reads up to ~1 s early, which failed a good reload.
+            - name: Record the reload time and the current worker PIDs
+              ansible.builtin.shell: |
+                set -o pipefail
+                date '+%Y/%m/%d %H:%M:%S'
+                pgrep -P "$(cat /run/nginx.pid)" | tr '\n' ' '
+              args:
+                executable: /bin/bash
+              register: nginx_vlogs_t0
+              changed_when: false
+
+            - name: Reload nginx
+              ansible.builtin.systemd:
+                name: nginx
+                state: reloaded
+
+            - name: Prove the reload took (new workers, no [emerg] since)
+              ansible.builtin.shell: |
+                set -euo pipefail
+                t0_str='{{ nginx_vlogs_t0.stdout_lines[0] }}'
+                old=' {{ nginx_vlogs_t0.stdout_lines[1] | default('') }} '
+                master=$(cat /run/nginx.pid)
+                newer=0
+                for p in $(pgrep -P "$master"); do
+                  case "$old" in *" $p "*) ;; *) newer=$((newer + 1)) ;; esac
+                done
+                emerg=$(awk -v t="$t0_str" '$0 >= t && /\[emerg\]/' /var/log/nginx/error.log | wc -l)
+                echo "new_workers=$newer emerg=$emerg"
+                [ "$newer" -gt 0 ] && [ "$emerg" -eq 0 ]
+              args:
+                executable: /bin/bash
+              register: nginx_vlogs_proof
+              changed_when: false
+              until: nginx_vlogs_proof.rc == 0
+              retries: 5
+              delay: 2
+
+      rescue:
+        - name: Restore /etc/nginx from the snapshot
+          ansible.builtin.shell: |
+            set -euo pipefail
+            find /etc/nginx -mindepth 1 -maxdepth 1 ! -name backups ! -name ssl -exec rm -rf {} +
+            tar xzf {{ nginx_vlogs_snapshot.stdout }} -C /
+            if command -v selinuxenabled >/dev/null && selinuxenabled; then restorecon -R /etc/nginx; fi
+            nginx -t
+          args:
+            executable: /bin/bash
+          changed_when: true
+          when: nginx_vlogs_snapshot.stdout is defined
+
+        - name: Reload the restored config if a reload already happened
+          ansible.builtin.systemd:
+            name: nginx
+            state: reloaded
+          when: nginx_vlogs_t0 is defined and nginx_vlogs_t0.stdout is defined
+
+        - name: Fail loudly
+          ansible.builtin.fail:
+            msg: >-
+              The vlogs edit failed on {{ inventory_hostname }}
+              ({{ ansible_failed_task.name | default('?') }}: {{ ansible_failed_result.msg | default('') }}).
+              Restored {{ nginx_vlogs_snapshot.stdout | default('nothing (no snapshot taken)') }}.
+
+    - name: Verify every server-level file access_log is followed by the syslog line
+      ansible.builtin.shell: |
+        set -o pipefail
+        nginx -T 2>/dev/null | awk '
+          /^# configuration file /{f=$4; next}
+          f ~ /\/stream\.d\// {next}
+          pending { if ($0 !~ /^[ \t]*access_log[ \t]+syslog:/) print "missing after " prev; pending=0 }
+          /^[ \t]*access_log[ \t]+\/var\/log\/nginx\/[^ \t;]+\.access\.log/ {pending=1; prev=f " " $0}
+          /^[ \t]*log_format[ \t]+vl_json/ {fmt=1}
+          END { if (!fmt) print "log_format vl_json not loaded" }'
+      args:
+        executable: /bin/bash
+      register: nginx_vlogs_verify
+      changed_when: false
+      failed_when: nginx_vlogs_verify.rc != 0 or nginx_vlogs_verify.stdout | length > 0
+      when: not ansible_check_mode
+
+    - name: Rollback instructions
+      ansible.builtin.debug:
+        msg:
+          - "Snapshot: {{ nginx_vlogs_snapshot.stdout | default('none (check mode)') }}"
+          - "Restore: sudo find /etc/nginx -mindepth 1 -maxdepth 1 ! -name backups ! -name ssl -exec rm -rf {} +"
+          - "         sudo tar xzf {{ nginx_vlogs_snapshot.stdout | default('<snapshot>') }} -C / && sudo nginx -t && sudo systemctl reload nginx"
