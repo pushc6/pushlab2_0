@@ -88,9 +88,9 @@ Terraform manages only gitea, dns02/ns02 and packer_builder (`terraform/envs/pro
 - Upstream: ControlD 76.76.2.198 / 76.76.10.198. Query logs go as syslog to Alloy 10.37.70.25:1514.
 - Ansible: `ansible/technitium.yml` (Semaphore project 1, template 13). API tokens are Semaphore env `TECHNITIUM_API_TOKEN_NS0X`.
 - Public DNS (Cloudflare) plus split-horizon internal A records:
-  - **nginx-internal (10.37.70.24):** code, dashboard, digx, dozzle, git, grafana, lidarr, radarr, sab, semaphore, sonarr, switchboard, syno, truenas, zigbee, zwave (all `.push-lab.com`), mqtt.rangernet.dev. Stale record: readarr (vhost retired 2026-12-12)
+  - **nginx-internal (10.37.70.24):** code, dashboard, digx, dozzle, git, grafana, lidarr, logs, radarr, sab, semaphore, sonarr, switchboard, syno, truenas, zigbee, zwave (all `.push-lab.com`), mqtt.rangernet.dev. Stale record: readarr (vhost retired 2026-12-12)
   - **nginx-dmz (10.37.70.5):** auth, cargame-dev, invite, n8n, plex (`.push-lab.com`); cloud, plex, request (`.ryanpampush.com`); nc.patreons7.club
-  - **direct:** ha → 10.37.70.20, satisfactory → .19, sso → .7, teslamate.ryanpampush.com → .7, logs.rangernet.dev → .25
+  - **direct:** ha → 10.37.70.20, satisfactory → .19, sso → .7, teslamate.ryanpampush.com → .7, logs.rangernet.dev → .25 (no proxy: plain http on :9428 only, :443 refused; use logs.push-lab.com)
 
 ## 4. Hosts [live][reg][iac]
 | Host (inventory) | Primary IP | OS | vCPU/RAM | Purpose | Managed by | Komodo |
@@ -142,7 +142,7 @@ Pinning: `image:tag@sha256` (Renovate). Ports are host ports. Storage tiers: `sa
 |---|---|
 | komodo | Core :9120 + mongo 8.3 → komodo.push-lab.com |
 | semaphore | host network :3004, SQLite → semaphore.push-lab.com |
-| observability | grafana :3002 (san, Keycloak OAuth) → grafana.push-lab.com; victoriametrics :8428 (also 8089, 2003, 4242; 400d) + vmalert :8880 (LogsQL recording rules → security metrics); victorialogs :9428 (san, 30d) → logs.rangernet.dev; alloy syslog :1514 tcp/udp + **:1515/udp (nginx access logs, RFC3164, JSON body → `job="nginx"`)**, UI :12345 (config in docker-stacks, `_stream_fields=job,hostname,app,log_type`); Grafana Security folder + alerts are provisioned from docker-stacks, alerts → apprise-api 10.37.70.7:8000; influxdb2 :8086 (san) |
+| observability | grafana :3002 (san, Keycloak OAuth) → grafana.push-lab.com; victoriametrics :8428 (also 8089, 2003, 4242; 400d) + vmalert :8880 (LogsQL recording rules → security metrics); victorialogs :9428 (san, 30d, no auth of its own) → logs.push-lab.com (nginx-internal, SSO `admin,devops`; UI `/select/vmui/`); alloy syslog :1514 tcp/udp + **:1515/udp (nginx access logs, RFC3164, JSON body → `job="nginx"`)**, UI :12345 (config in docker-stacks, `_stream_fields=job,hostname,app,log_type`); Grafana Security folder + alerts are provisioned from docker-stacks, alerts → apprise-api 10.37.70.7:8000; influxdb2 :8086 (san) |
 | mqtt | mosquitto :1883 (behind MQTTS :8883 on both proxies; host mqtt.rangernet.dev) |
 | auth | oauth2-proxy :4180 (keycloak-oidc, cookie domain `.push-lab.com`) |
 | llm gateway | bifrost :8081 (UI-managed providers, SQLite in named vol `bifrost-data`; secrets in Komodo env) → switchboard.push-lab.com (traditional, 600s proxy timeout) |
@@ -188,7 +188,7 @@ Ingress chains:
   - Retired 2026-12-12: sso.push-lab.com.
 - **Internal:** client on VLAN 20 → split-DNS → **nginx-internal 10.37.70.24** :443.
   - SSO gate (`proxy_mode: oauth2` + `auth_type` ≠ `none`): nginx `auth_request` → oauth2-proxy .25:4180 → Keycloak realm `prod` (group-gated, e.g. dozzle `admin,devops`).
-  - SSO-gated vhosts: sonarr, radarr, lidarr, code, dozzle, sab, zigbee, zwave.
+  - SSO-gated vhosts: sonarr, radarr, lidarr, code, dozzle, logs, sab, zigbee, zwave.
   - Not gated at the proxy: dashboard, truenas, grafana (own OAuth), semaphore, komodo (100M body), switchboard, tracearr, synology, medianotifier, git (`oauth2` + `auth_type: none`; `/v2/` registry), digx [raw], zero [direct]; apex domains [static_root]; `_` :443 blank page.
   - Retired: aap, esxi, vsphere (2026-11-15); readarr, prusabawt, scrypted (2026-12-12).
   - Also git SSH stream :2222 → 10.37.80.4:2222 (`enhanced_proxy_nginx_stream_forwards`), and MQTTS :8883 → .25:1883.
