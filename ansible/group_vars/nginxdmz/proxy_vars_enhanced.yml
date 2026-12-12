@@ -369,7 +369,7 @@ enhanced_proxy_nginx_manage_options_ssl: true
 enhanced_proxy_nginx_vlogs_enabled: true
 
 # Blank-page HTTPS default server (sites-available/default-443.conf, push-lab.com cert).
-enhanced_proxy_nginx_blank_default_443: false
+enhanced_proxy_nginx_blank_default_443: true
 
 # /etc/nginx/nginx.conf (hand-tuned for the public proxy; `$host - ` in front
 # of the stock `main` format; CrowdSec parses that format).
