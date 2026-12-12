@@ -220,6 +220,23 @@ opnsense_firewall_terraform_rules:
     port: 443
     interface: iot_vlan
 
+  # Ring cameras/doorbells send a constant UDP "connectivity test" (payload
+  # "network interface egress speed test") to their gateway on 21065. Nothing
+  # listens there and it is dropped anyway; the default IoT block rule logged
+  # ~70k lines/day for it (10.37.50.101 alone ~50/min), drowning the "Top internal
+  # blocked hosts" panel. Drop it silently. Automation rules are evaluated before
+  # interface rules, so this wins over the logging default block.
+  # https://community.ring.com/conversations/ring-video-doorbell/video-doorbell-spamming-udp-traffic-to-home-router/674902f9b35f1b6db34fa8c3
+  - name: "Drop Ring connectivity test to IoT gateway (no log)"
+    description: "Silently drop Ring UDP 21065 connectivity test to the IoT gateway"
+    source: "10.37.50.0/24"
+    destination: "10.37.50.1"
+    protocol: udp
+    port: 21065
+    action: block
+    log: false
+    interface: iot_vlan
+
 # labtest is NOT listed = no firewall rule (same subnet, not needed)
 
 # Option 2: Use conditional based on subnet matching
@@ -292,6 +309,13 @@ opnsense_firewall_terraform_rules:
 #   protocol: tcp
 #   port: 3306
 #   interface: vlan10  # Specific VLAN interface
+
+# Old descriptions of rules that were renamed or removed. The role matches rules
+# by description, so without this a rename leaves the old rule behind.
+opnsense_firewall_retired_rules:
+  # Earlier names of "SSH from Semaphore to DNS02 (cross-VLAN)" (renamed in a45cab8).
+  - "Allow Semaphore SSH to DNS02 in Trusted VLAN"
+  - "Allow Semaphore SSH to DNS02 (multi-homed; reached via App VLAN)"
 
 # Host-specific rules (optional)
 # Override per-host in host_vars/<hostname>/firewall.yml

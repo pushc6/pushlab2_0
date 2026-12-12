@@ -87,6 +87,7 @@
     source_net: "{{ item.0.source }}"
     destination_net: "{{ item.0.destination }}"
     destination_port: "{{ item.0.port }}"
+    action: "{{ item.0.action | default('pass') }}"
     description: "{{ item.0.description }}{{ ' [' ~ item.1 ~ ']' if item.0.interface is iterable and item.0.interface is not string else '' }}"
     enabled: "{{ firewall_defaults.enabled }}"
     log: "{{ item.0.log | default(firewall_defaults.log) }}"
@@ -99,6 +100,21 @@
   when: item.0.when | default(true)
   register: opnsense_firewall_rules
 
+- name: Remove retired firewall rules
+  # Rules are matched by description, so renaming one in vars creates a new rule
+  # and orphans the old one. List the old descriptions in
+  # opnsense_firewall_retired_rules so the rename does not leave a duplicate.
+  ansibleguy.opnsense.rule:
+    firewall: "{{ opnsense_firewall }}"
+    api_key: "{{ opnsense_api_key }}"
+    api_secret: "{{ opnsense_api_secret }}"
+    ssl_verify: "{{ opnsense_validate_certs }}"
+    description: "{{ item }}"
+    state: absent
+    match_fields: ["description"]
+  loop: "{{ opnsense_firewall_retired_rules | default([]) }}"
+  register: opnsense_firewall_retired
+
 - name: Reload firewall rules
   ansibleguy.opnsense.reload:
     firewall: "{{ opnsense_firewall }}"
@@ -110,4 +126,5 @@
     (opnsense_firewall_custom_aliases is defined and opnsense_firewall_custom_aliases.changed | default(false)) or
     (opnsense_firewall_terraform_alias is defined and opnsense_firewall_terraform_alias.changed | default(false)) or
     (opnsense_firewall_host_aliases is defined and opnsense_firewall_host_aliases.changed | default(false)) or
-    (opnsense_firewall_rules is defined and opnsense_firewall_rules.changed | default(false))
+    (opnsense_firewall_rules is defined and opnsense_firewall_rules.changed | default(false)) or
+    (opnsense_firewall_retired is defined and opnsense_firewall_retired.changed | default(false))
