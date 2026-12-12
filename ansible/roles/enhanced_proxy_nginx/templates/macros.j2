@@ -1,0 +1,46 @@
+{#- Shared pieces for the site templates. Import with:
+      {% import 'macros.j2' as m with context %}  -#}
+
+{#- HTTP/2 state for a 443 server (NGINX2ROOT). -#}
+{% macro http2(indent=4) -%}
+{% set p = ' ' * indent -%}
+{% if enhanced_proxy_nginx_http2_enabled | bool -%}
+{{ p }}http2 on;
+{% else -%}
+{{ p }}# SECURITY NGINX2ROOT: HTTP/2 disabled 2026-11-18 for CVE-2026-123007 + CVE-2026-123633 (unauth RCE, nginx 1.9.5-1.31.8).
+{{ p }}# Fixed in nginx 1.31.9. Re-enable (http2 on;) only once `nginx -v` reports >= 1.31.9 or a vendor backport of the fix is installed.
+{{ p }}# Ref: https://xint.io/blog/nginx2root-remote-code-execution
+{{ p }}http2 off;
+{% endif -%}
+{% endmacro %}
+
+{#- The VictoriaLogs directive, without indentation or newline. -#}
+{% macro vlogs_directive() -%}
+access_log syslog:server={{ enhanced_proxy_nginx_vlogs_server }},facility=local7,tag=nginx,severity=info vl_json;
+{%- endmacro %}
+
+{#- The VictoriaLogs line that follows every server-level file access_log
+    (empty when vlogs are off or the service sets vlogs: false). -#}
+{% macro vlogs_line(svc, indent=4) -%}
+{% if enhanced_proxy_nginx_vlogs_enabled | bool and svc.vlogs | default(true) | bool -%}
+{{ ' ' * indent }}{{ vlogs_directive() }}
+{% endif -%}
+{% endmacro %}
+
+{#- Per-vhost file logs (+ VictoriaLogs). `log_name` defaults to the domain. -#}
+{% macro logs(svc, indent=4, format='') -%}
+{% set p = ' ' * indent -%}
+{% set n = svc.log_name | default(svc.domain) -%}
+{{ p }}access_log /var/log/nginx/{{ n }}.access.log{{ (' ' ~ format) if format else '' }};
+{{ vlogs_line(svc, indent) -}}
+{{ p }}error_log /var/log/nginx/{{ n }}.error.log;
+{% endmacro %}
+
+{#- Standard proxied-location headers (Host, client IP, scheme). -#}
+{% macro proxy_headers(indent=8) -%}
+{% set p = ' ' * indent -%}
+{{ p }}proxy_set_header Host $host;
+{{ p }}proxy_set_header X-Real-IP $remote_addr;
+{{ p }}proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+{{ p }}proxy_set_header X-Forwarded-Proto $scheme;
+{% endmacro %}

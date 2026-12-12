@@ -1,0 +1,37 @@
+# {{ ansible_managed }}
+# TCP forwards (stream context), included by nginx.conf's stream {} block.
+# Source: enhanced_proxy_nginx_stream_forwards. stream.d/mqtt.conf is
+# deploy_mqtt_proxy.yml's.
+
+log_format stream_combined '$remote_addr [$time_local] '
+                          '$protocol $status $bytes_sent $bytes_received '
+                          '$session_time "$upstream_addr" '
+                          '"$upstream_bytes_sent" "$upstream_bytes_received" "$upstream_connect_time"';
+
+access_log /var/log/nginx/stream.access.log stream_combined;
+error_log /var/log/nginx/stream.error.log;
+{% for f in enhanced_proxy_nginx_stream_forwards %}
+{% set up = f.name ~ '_stream_' ~ f.listen %}
+
+# {{ f.description | default(f.name) }}
+upstream {{ up }} {
+    server {{ f.backend }};
+}
+
+server {
+    listen {{ f.listen }};
+    proxy_pass {{ up }};
+    proxy_timeout {{ f.proxy_timeout | default('300s') }};
+    proxy_connect_timeout {{ f.proxy_connect_timeout | default('5s') }};
+{% if f.proxy_responses is defined %}
+    proxy_responses {{ f.proxy_responses }};
+{% endif %}
+{% if f.allow | default([]) | length > 0 %}
+
+{% for a in f.allow %}
+    allow {{ a }};
+{% endfor %}
+    deny all;
+{% endif %}
+}
+{% endfor %}

@@ -249,9 +249,6 @@ echo "  - templates/deployment_summary.j2"
 echo
 echo "Backups created with .backup.$(date +%Y%m%d_%H%M%S) extension"
 echo
-echo "You can now run your playbook:"
-echo "  ansible-playbook -i inventories/on_premise deploy_oauth2_proxy.yml"
-echo
 echo "To revert if needed:"
 echo "  mv tasks/proxy_post_deployment.yml.backup.* tasks/proxy_post_deployment.yml"
 echo "  mv templates/deployment_summary.j2.backup.* templates/deployment_summary.j2"

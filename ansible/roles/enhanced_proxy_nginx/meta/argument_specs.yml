@@ -38,3 +38,58 @@ argument_specs:
         type: list
         elements: str
         default: []
+      enhanced_proxy_nginx_kind_templates:
+        description: Template per service kind (proxy, direct, static_root, default_server, blank_443, raw).
+        type: dict
+      enhanced_proxy_nginx_backend_kinds:
+        description: Kinds that proxy to one backend and need backend_host, backend_port and ssl_domain.
+        type: list
+        elements: str
+      enhanced_proxy_nginx_manage_main_conf:
+        description: Render /etc/nginx/nginx.conf from enhanced_proxy_nginx_main_conf.
+        type: bool
+        default: false
+      enhanced_proxy_nginx_main_conf:
+        description: Per-host nginx.conf values (see templates/nginx.conf.j2).
+        type: dict
+      enhanced_proxy_nginx_stream_forwards:
+        description: TCP forwards (name, listen, backend, proxy_timeout, proxy_connect_timeout, proxy_responses, allow).
+        type: list
+        elements: dict
+        default: []
+      enhanced_proxy_nginx_stream_file:
+        description: File the stream forwards are written to.
+        type: str
+      enhanced_proxy_nginx_blank_default_443:
+        description: Render default-443.conf, a 443 default_server with an empty 200 page; off removes it.
+        type: bool
+        default: false
+      enhanced_proxy_nginx_blank_default_443_ssl_domain:
+        description: ssl_certificates key for the blank 443 default server.
+        type: str
+      enhanced_proxy_nginx_vlogs_enabled:
+        description: Ship access logs to VictoriaLogs (syslog, vl_json).
+        type: bool
+        default: false
+      enhanced_proxy_nginx_vlogs_server:
+        description: host:port of the syslog receiver.
+        type: str
+      enhanced_proxy_nginx_vlogs_fields:
+        description: Ordered JSON fields of log_format vl_json.
+        type: dict
+      enhanced_proxy_nginx_remove_default_configs:
+        description: Delete sites-enabled/default and <conf_d>/default.conf.
+        type: bool
+        default: false
+      enhanced_proxy_nginx_selinux_label_ports:
+        description: Add every backend port to SELinux http_port_t.
+        type: bool
+        default: false
+      enhanced_proxy_nginx_keep_snapshots:
+        description: How many /root/nginx-pre-role-*.tgz snapshots to keep.
+        type: int
+        default: 5
+      enhanced_proxy_nginx_render_dir:
+        description: Render mode. Write files to <dir>/<inventory_hostname>/ on the controller; change nothing on the host.
+        type: str
+        default: ""

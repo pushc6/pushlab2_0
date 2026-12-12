@@ -1,6 +1,17 @@
 ---
-# Enhanced Proxy Deployment for Semaphore
-# Supports both OAuth2-Proxy and Traditional Proxy modes
+# Reverse proxy deployment (nginx-internal, nginx-dmz): role enhanced_proxy_nginx.
+# Supports OAuth2-Proxy and traditional proxy vhosts plus the other service
+# kinds (see the role README). Semaphore template "Deploy Proxy Configs".
+#
+#   Render only (host untouched; files land on the controller):
+#     ansible-playbook -i inventories/manual deploy_proxy_enhanced.yml \
+#       -e target_group=nginx_internal -e enhanced_proxy_nginx_render_dir=/tmp/render
+#   Dry run:  ... --check --diff -e target_group=nginx_internal
+#   Apply:    ... -e target_group=nginx_internal
+#   (local run: add -e ansible_user=push and ANSIBLE_PRIVATE_KEY_FILE=)
+#
+# A real run snapshots /etc/nginx first and restores it if nginx -t or the
+# reload fails; the restore commands are printed at the end of every run.
 
 - name: Deploy Proxy Configuration (OAuth2 or Traditional)
   hosts: "{{ target_group | default('nginx_internal') }}"
@@ -125,7 +136,9 @@
     # Include modular post-deployment tasks
     - name: Include post-deployment verification
       ansible.builtin.include_tasks: tasks/proxy_post_deployment.yml
+      when: enhanced_proxy_nginx_render_dir | default('') | length == 0
     - name: Generate deployment report
+      when: enhanced_proxy_nginx_render_dir | default('') | length == 0
       ansible.builtin.template:
         src: templates/enhanced_deployment_summary.j2
         dest: "/tmp/nginx_deployment_{{ ansible_date_time.epoch }}.txt"

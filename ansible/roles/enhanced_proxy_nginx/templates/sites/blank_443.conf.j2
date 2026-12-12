@@ -1,0 +1,26 @@
+# {{ ansible_managed }}
+# HTTPS catch-all: unknown SNI/Host and bare-IP requests get 200 with an empty
+# body instead of the first 443 vhost nginx loaded. A blank page on purpose
+# (not ssl_reject_handshake). Flag: enhanced_proxy_nginx_blank_default_443.
+{% import 'macros.j2' as m with context %}
+{% set ssl_config = ssl_certificates[item.ssl_domain] %}
+server {
+    listen 443 ssl default_server;
+    listen [::]:443 ssl default_server;
+    http2 off;
+    server_name _;
+
+    ssl_certificate     {{ ssl_config.cert_path }};
+    ssl_certificate_key {{ ssl_config.key_path }};
+
+    access_log /var/log/nginx/default-443.access.log main;  # CrowdSec reads /var/log/nginx/*.log
+{% if enhanced_proxy_nginx_vlogs_enabled | bool %}
+    {{ m.vlogs_directive() }}
+{% endif %}
+    error_log  /var/log/nginx/default-443.error.log;
+
+    location / {
+        default_type text/html;
+        return 200 "";
+    }
+}

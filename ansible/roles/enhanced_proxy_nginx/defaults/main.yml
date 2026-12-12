@@ -124,3 +124,104 @@ enhanced_proxy_nginx_selinux_config:
 # Fixed in nginx 1.31.9. Set back to true once every proxy host runs >= 1.31.9
 # (or a vendor backport), then redeploy. Ref: https://xint.io/blog/nginx2root-remote-code-execution
 enhanced_proxy_nginx_http2_enabled: false
+
+# ---------------------------------------------------------------------------
+# Whole-host management (2026-12, "proxies under Ansible"). Every flag below is
+# off by default; each proxy group turns on what it needs in group_vars.
+# ---------------------------------------------------------------------------
+
+# Service kinds. `kind` on a service entry picks its template (default: proxy).
+#   proxy          today's unified OAuth2/traditional template (proxy_mode decides)
+#   direct         single 443 server, inline stapled SSL, one proxied location
+#   static_root    apex + www landing page: :80 -> https, 443 proxied to a backend
+#   default_server the :80 catch-all (301 to https), optional /stub_status
+#   raw            verbatim `server_config`: last resort, justify each use
+# Each kind's file is sites-available/<file>, where file defaults to <domain>.conf.
+enhanced_proxy_nginx_kind_templates:
+  proxy: nginx-site-unified.conf.j2
+  direct: sites/direct.conf.j2
+  static_root: sites/static_root.conf.j2
+  default_server: sites/default_server.conf.j2
+  blank_443: sites/blank_443.conf.j2
+  raw: sites/raw.conf.j2
+
+# Kinds that proxy to one backend and so need backend_host, backend_port and
+# ssl_domain (validation, SELinux port list).
+enhanced_proxy_nginx_backend_kinds: ["proxy", "direct", "static_root"]
+
+# Render /etc/nginx/nginx.conf from enhanced_proxy_nginx_main_conf (see
+# templates/nginx.conf.j2 for the keys). Off: nginx.conf is left alone.
+enhanced_proxy_nginx_manage_main_conf: false
+enhanced_proxy_nginx_main_conf: {}
+
+# Stream (TCP) forwards rendered into stream.d/<file>. The stream {} block in
+# nginx.conf includes stream.d/*.conf; stream.d/mqtt.conf belongs to
+# deploy_mqtt_proxy.yml. Empty list: the file is left alone.
+enhanced_proxy_nginx_stream_forwards: []
+enhanced_proxy_nginx_stream_file: "/etc/nginx/stream.d/traditional-proxy-common.stream.conf"
+
+# HTTPS catch-all that answers 200 with an empty body for unknown SNI/Host and
+# bare-IP requests (sites-available/default-443.conf). Off: the file is removed
+# if present. Its certificate is ssl_certificates[<ssl_domain>].
+enhanced_proxy_nginx_blank_default_443: false
+enhanced_proxy_nginx_blank_default_443_ssl_domain: "push-lab.com"
+
+# Access logs to VictoriaLogs (Alloy, docker-internal, 1515/udp, {job="nginx"}).
+# On: nginx.conf gets the vl_json format and an http-level syslog access_log, and
+# every vhost with its own file access_log gets the syslog line after it (a vhost
+# access_log replaces the inherited ones). Per service `vlogs: false` opts out.
+# Query strings are never logged: path and referer are cut at '?' (Plex tokens).
+enhanced_proxy_nginx_vlogs_enabled: false
+enhanced_proxy_nginx_vlogs_server: "10.37.70.25:1515"
+enhanced_proxy_nginx_vlogs_fields:
+  _msg: "$request_method $host$vl_path $status"
+  ts: "$time_iso8601"
+  server_name: "$server_name"
+  vhost: "$host"
+  client_ip: "$remote_addr"
+  method: "$request_method"
+  path: "$vl_path"
+  protocol: "$server_protocol"
+  status: "$status"
+  bytes_sent: "$body_bytes_sent"
+  request_time: "$request_time"
+  upstream_addr: "$upstream_addr"
+  upstream_status: "$upstream_status"
+  upstream_response_time: "$upstream_response_time"
+  ssl_protocol: "$ssl_protocol"
+  referer: "$vl_referer"
+  user_agent: "$http_user_agent"
+  x_forwarded_for: "$http_x_forwarded_for"
+  cf_connecting_ip: "$http_cf_connecting_ip"
+  cf_ray: "$http_cf_ray"
+
+# Delete <sites_enabled>/default and <conf_d>/default.conf. Off: on nginx-dmz
+# conf.d/default.conf is the package's file and must stay.
+enhanced_proxy_nginx_remove_default_configs: false
+
+# Add every backend port to SELinux http_port_t. Off: both proxies run with
+# httpd_can_network_connect=on, which already allows any outbound port.
+enhanced_proxy_nginx_selinux_label_ports: false
+
+# Safety for real runs: /etc/nginx is tarred to /root/nginx-pre-role-<epoch>.tgz
+# (mode 0600, it holds ssl/) before the first write; the newest N are kept.
+enhanced_proxy_nginx_keep_snapshots: 5
+
+# Render mode: set to a directory on the controller and every managed file is
+# written to <dir>/<inventory_hostname>/<absolute path> instead of the host.
+# Nothing on the host changes (no links, cleanup, SELinux, nginx -t or reload).
+# Compare the result with the snapshot oracle (compare.sh <host> --tree <dir>/<host>).
+enhanced_proxy_nginx_render_dir: ""
+
+# The ECDHE/DHE cipher list some hand-built vhosts carry (certbot's
+# "intermediate" profile: digx on nginx-internal; auth, request.ryanpampush on
+# nginx-dmz). Use as {{ enhanced_proxy_nginx_ssl_ciphers_intermediate | join(':') }}.
+enhanced_proxy_nginx_ssl_ciphers_intermediate:
+  - ECDHE-ECDSA-AES128-GCM-SHA256
+  - ECDHE-RSA-AES128-GCM-SHA256
+  - ECDHE-ECDSA-AES256-GCM-SHA384
+  - ECDHE-RSA-AES256-GCM-SHA384
+  - ECDHE-ECDSA-CHACHA20-POLY1305
+  - ECDHE-RSA-CHACHA20-POLY1305
+  - DHE-RSA-AES128-GCM-SHA256
+  - DHE-RSA-AES256-GCM-SHA384

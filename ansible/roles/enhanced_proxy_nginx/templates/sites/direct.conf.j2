@@ -1,0 +1,37 @@
+# {{ ansible_managed }}
+# Proxy configuration for: {{ item.description | default(item.name) }}
+# Service: {{ item.name }} | Domain: {{ item.domain }} | Kind: direct
+# HTTPS only (no :80 server), inline stapled SSL, one proxied location.
+{% import 'macros.j2' as m with context %}
+{% set ssl_config = ssl_certificates[item.ssl_domain] %}
+server {
+    listen 443 ssl;
+{% if item.http2_directive | default(true) | bool %}
+{{ m.http2() -}}
+{% endif %}
+    server_name {{ item.domain }};
+
+    ssl_certificate {{ ssl_config.cert_path }};
+    ssl_certificate_key {{ ssl_config.key_path }};
+{% if ssl_config.dhparam_path is defined %}
+    ssl_dhparam {{ ssl_config.dhparam_path }};
+{% endif %}
+    ssl_protocols {{ enhanced_proxy_nginx_ssl_protocols }};
+    ssl_ciphers {{ enhanced_proxy_nginx_ssl_ciphers }};
+    ssl_prefer_server_ciphers {{ enhanced_proxy_nginx_ssl_prefer_server_ciphers }};
+
+    ssl_stapling on;
+    ssl_stapling_verify on;
+    ssl_trusted_certificate {{ ssl_config.cert_path }};
+    ssl_session_cache shared:le_nginx_SSL:10m;
+    ssl_session_tickets off;
+
+    resolver {{ item.resolver | default('10.37.70.1:53') }};
+
+    location / {
+        proxy_pass http://{{ item.backend_host }}:{{ item.backend_port }};
+{{ m.proxy_headers() -}}
+    }
+
+{{ m.logs(item) -}}
+}

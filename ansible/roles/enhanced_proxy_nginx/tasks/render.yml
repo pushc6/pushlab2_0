@@ -1,0 +1,20 @@
+---
+# roles/enhanced_proxy_nginx/tasks/render.yml
+# Render mode: write every managed file to the controller, touch nothing on the
+# host. Compare with the snapshot oracle afterwards:
+#   compare.sh <host> --tree <render_dir>/<inventory_hostname>
+
+- name: Set the render root
+  ansible.builtin.set_fact:
+    enhanced_proxy_nginx_render_mode: true
+    enhanced_proxy_nginx_dest_root: "{{ enhanced_proxy_nginx_render_dir | regex_replace('/$', '') }}/{{ inventory_hostname }}"
+
+- name: Write the files to the controller
+  ansible.builtin.include_tasks: write.yml
+
+- name: Render summary
+  ansible.builtin.debug:
+    msg:
+      - "Rendered into {{ enhanced_proxy_nginx_dest_root }} (nothing on {{ inventory_hostname }} was changed)"
+      - "Site files: {{ enhanced_proxy_nginx_filtered_services | map(attribute='file') | list }}"
+      - "Would link them into {{ enhanced_proxy_nginx_sites_enabled }} and remove: {{ enhanced_proxy_nginx_retired_files }}"

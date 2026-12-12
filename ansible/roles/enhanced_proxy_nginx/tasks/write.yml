@@ -1,0 +1,115 @@
+---
+# roles/enhanced_proxy_nginx/tasks/write.yml
+# Writes every managed file under enhanced_proxy_nginx_dest_root ('' on the host; the render dir on
+# the controller). Included by apply.yml and render.yml with enhanced_proxy_nginx_render_mode set.
+# Order: shared includes, stream, vhosts, nginx.conf last.
+
+- name: Create the nginx directories
+  ansible.builtin.file:
+    path: "{{ enhanced_proxy_nginx_dest_root }}{{ item }}"
+    state: directory
+    owner: "{{ omit if enhanced_proxy_nginx_render_mode else 'root' }}"
+    group: "{{ omit if enhanced_proxy_nginx_render_mode else 'root' }}"
+    mode: "0755"
+  loop: >-
+    {{ [enhanced_proxy_nginx_sites_available, enhanced_proxy_nginx_conf_d]
+       + ([enhanced_proxy_nginx_sites_enabled, '/var/log/nginx'] if not enhanced_proxy_nginx_render_mode else ['/etc/nginx'])
+       + ([enhanced_proxy_nginx_stream_file | dirname] if enhanced_proxy_nginx_stream_forwards | length > 0 else []) }}
+  delegate_to: "{{ 'localhost' if enhanced_proxy_nginx_render_mode else inventory_hostname }}"
+  become: "{{ not enhanced_proxy_nginx_render_mode }}"
+
+- name: Shared OAuth2 includes
+  when: enhanced_proxy_nginx_all_oauth2_mode_services | length > 0
+  delegate_to: "{{ 'localhost' if enhanced_proxy_nginx_render_mode else inventory_hostname }}"
+  become: "{{ not enhanced_proxy_nginx_render_mode }}"
+  block:
+    - name: Generate OAuth2-Proxy location blocks
+      ansible.builtin.template:
+        src: oauth2-locations.conf.j2
+        dest: "{{ enhanced_proxy_nginx_dest_root }}{{ enhanced_proxy_nginx_conf_d }}/oauth2-locations.conf"
+        owner: "{{ omit if enhanced_proxy_nginx_render_mode else 'root' }}"
+        group: "{{ omit if enhanced_proxy_nginx_render_mode else 'root' }}"
+        mode: "0644"
+      register: enhanced_proxy_nginx_w_locations
+
+    - name: Generate OAuth2 authentication includes
+      ansible.builtin.template:
+        src: oauth2-auth.conf.j2
+        dest: "{{ enhanced_proxy_nginx_dest_root }}{{ enhanced_proxy_nginx_conf_d }}/oauth2-auth-{{ item }}.conf"
+        owner: "{{ omit if enhanced_proxy_nginx_render_mode else 'root' }}"
+        group: "{{ omit if enhanced_proxy_nginx_render_mode else 'root' }}"
+        mode: "0644"
+      loop: ["none", "simple", "groups", "roles"]
+      register: enhanced_proxy_nginx_w_auth
+
+    - name: Generate shared OAuth2 logout configuration
+      ansible.builtin.template:
+        src: oauth2-logout-shared.conf.j2
+        dest: "{{ enhanced_proxy_nginx_dest_root }}{{ enhanced_proxy_nginx_conf_d }}/oauth2-logout.conf"
+        owner: "{{ omit if enhanced_proxy_nginx_render_mode else 'root' }}"
+        group: "{{ omit if enhanced_proxy_nginx_render_mode else 'root' }}"
+        mode: "0644"
+      when: enhanced_proxy_nginx_logout_config.enable_id_token_logout | default(true)
+      register: enhanced_proxy_nginx_w_logout
+
+- name: Traditional proxy shared files
+  when: enhanced_proxy_nginx_traditional_mode_services | length > 0
+  delegate_to: "{{ 'localhost' if enhanced_proxy_nginx_render_mode else inventory_hostname }}"
+  become: "{{ not enhanced_proxy_nginx_render_mode }}"
+  block:
+    - name: Generate traditional proxy common configuration
+      ansible.builtin.template:
+        src: traditional-proxy-common.conf.j2
+        dest: "{{ enhanced_proxy_nginx_dest_root }}{{ enhanced_proxy_nginx_conf_d }}/traditional-proxy-common.conf"
+        owner: "{{ omit if enhanced_proxy_nginx_render_mode else 'root' }}"
+        group: "{{ omit if enhanced_proxy_nginx_render_mode else 'root' }}"
+        mode: "0644"
+      register: enhanced_proxy_nginx_w_trad
+
+    - name: Generate cache configuration if enabled
+      ansible.builtin.template:
+        src: proxy-cache.conf.j2
+        dest: "{{ enhanced_proxy_nginx_dest_root }}{{ enhanced_proxy_nginx_conf_d }}/proxy-cache.conf"
+        owner: "{{ omit if enhanced_proxy_nginx_render_mode else 'root' }}"
+        group: "{{ omit if enhanced_proxy_nginx_render_mode else 'root' }}"
+        mode: "0644"
+      when: enhanced_proxy_nginx_traditional_proxy_config.enable_caching | default(false)
+      register: enhanced_proxy_nginx_w_cache
+
+- name: Generate stream forwards
+  ansible.builtin.template:
+    src: stream-forwards.conf.j2
+    dest: "{{ enhanced_proxy_nginx_dest_root }}{{ enhanced_proxy_nginx_stream_file }}"
+    owner: "{{ omit if enhanced_proxy_nginx_render_mode else 'root' }}"
+    group: "{{ omit if enhanced_proxy_nginx_render_mode else 'root' }}"
+    mode: "0644"
+  when: enhanced_proxy_nginx_stream_forwards | length > 0
+  delegate_to: "{{ 'localhost' if enhanced_proxy_nginx_render_mode else inventory_hostname }}"
+  become: "{{ not enhanced_proxy_nginx_render_mode }}"
+  register: enhanced_proxy_nginx_w_stream
+
+- name: Generate site configurations (template chosen by kind)
+  ansible.builtin.template:
+    src: "{{ enhanced_proxy_nginx_kind_templates[item.kind] }}"
+    dest: "{{ enhanced_proxy_nginx_dest_root }}{{ enhanced_proxy_nginx_sites_available }}/{{ item.file }}"
+    owner: "{{ omit if enhanced_proxy_nginx_render_mode else 'root' }}"
+    group: "{{ omit if enhanced_proxy_nginx_render_mode else 'root' }}"
+    mode: "0644"
+  loop: "{{ enhanced_proxy_nginx_filtered_services }}"
+  loop_control:
+    label: "{{ item.file }} ({{ item.kind }})"
+  delegate_to: "{{ 'localhost' if enhanced_proxy_nginx_render_mode else inventory_hostname }}"
+  become: "{{ not enhanced_proxy_nginx_render_mode }}"
+  register: enhanced_proxy_nginx_w_sites
+
+- name: Generate nginx.conf
+  ansible.builtin.template:
+    src: nginx.conf.j2
+    dest: "{{ enhanced_proxy_nginx_dest_root }}/etc/nginx/nginx.conf"
+    owner: "{{ omit if enhanced_proxy_nginx_render_mode else 'root' }}"
+    group: "{{ omit if enhanced_proxy_nginx_render_mode else 'root' }}"
+    mode: "0644"
+  when: enhanced_proxy_nginx_manage_main_conf | bool
+  delegate_to: "{{ 'localhost' if enhanced_proxy_nginx_render_mode else inventory_hostname }}"
+  become: "{{ not enhanced_proxy_nginx_render_mode }}"
+  register: enhanced_proxy_nginx_w_main

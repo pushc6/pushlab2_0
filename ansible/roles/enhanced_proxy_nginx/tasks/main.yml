@@ -1,31 +1,50 @@
 ---
 # roles/enhanced_proxy_nginx/tasks/main.yml
-# Main tasks for Enhanced Proxy Nginx configuration (OAuth2 + Traditional)
+# Renders the reverse proxy's nginx tree: shared includes, one file per service
+# (by `kind`), and optionally nginx.conf and stream forwards.
+#
+# Two modes, sharing write.yml:
+#   - apply (default, apply.yml): pre-flight `nginx -t`, tar snapshot, write,
+#     link, retire, `nginx -t`, reload, prove the reload; any failure restores
+#     the snapshot and fails the play.
+#   - render (enhanced_proxy_nginx_render_dir set, render.yml): the files go to
+#     <dir>/<inventory_hostname>/<absolute path> on the controller. The host is
+#     not changed.
 
 - name: Verify required variables are defined
   ansible.builtin.assert:
     that:
-      - oauth2_services is defined or traditional_proxy_services is defined
+      - oauth2_services is defined
       - enhanced_proxy_nginx_role_config.mode is defined
     fail_msg: "Required proxy variables are not properly defined"
 
 # Each service gets, in order of precedence: a survey override for it, the
-# proxy_mode it declares, or the play's mode.
-- name: Start the per-service proxy mode list
+# proxy_mode it declares, or the play's mode; plus its kind (default proxy)
+# and file name (default <domain>.conf).
+- name: Start the per-service list
   ansible.builtin.set_fact:
     enhanced_proxy_nginx_all_services: []
-  when: oauth2_services is defined
 
-- name: Set each service's proxy mode
+- name: Set each service's kind, file and proxy mode
   ansible.builtin.set_fact:
     enhanced_proxy_nginx_all_services: >-
       {{ enhanced_proxy_nginx_all_services
-         + [item | combine({'proxy_mode': (service_proxy_overrides | default({})).get(
-              item.name, item.proxy_mode | default(enhanced_proxy_nginx_role_config.mode))})] }}
+         + [item | combine({
+              'kind': item.kind | default('proxy'),
+              'file': item.file | default(item.domain | default(item.name) ~ '.conf'),
+              'proxy_mode': (service_proxy_overrides | default({})).get(
+                 item.name, item.proxy_mode | default(enhanced_proxy_nginx_role_config.mode))})] }}
   loop: "{{ oauth2_services }}"
   loop_control:
     label: "{{ item.name }}"
-  when: oauth2_services is defined
+
+- name: Add the blank HTTPS default server
+  ansible.builtin.set_fact:
+    enhanced_proxy_nginx_all_services: >-
+      {{ enhanced_proxy_nginx_all_services + [{
+           'name': 'default-443', 'kind': 'blank_443', 'file': 'default-443.conf',
+           'proxy_mode': 'none', 'ssl_domain': enhanced_proxy_nginx_blank_default_443_ssl_domain}] }}
+  when: enhanced_proxy_nginx_blank_default_443 | bool
 
 - name: Filter services if specified
   ansible.builtin.set_fact:
@@ -35,200 +54,77 @@
         if enhanced_proxy_nginx_oauth2_services_filter | length > 0
         else enhanced_proxy_nginx_all_services
       }}
-  when: enhanced_proxy_nginx_all_services is defined
 
+# oauth2/traditional only mean something for kind proxy. The shared oauth2
+# includes follow the UNFILTERED list, so a filtered run never deletes them
+# (they are included by every oauth2 vhost, deployed in this run or not).
 - name: Separate services by proxy mode
   ansible.builtin.set_fact:
     enhanced_proxy_nginx_oauth2_mode_services: >-
-      {{ enhanced_proxy_nginx_filtered_services
-         | selectattr('proxy_mode', 'eq', 'oauth2') | list | default([]) }}
+      {{ enhanced_proxy_nginx_filtered_services | selectattr('kind', 'eq', 'proxy')
+         | selectattr('proxy_mode', 'eq', 'oauth2') | list }}
     enhanced_proxy_nginx_traditional_mode_services: >-
-      {{ enhanced_proxy_nginx_filtered_services
-         | selectattr('proxy_mode', 'eq', 'traditional') | list | default([]) }}
-  when: enhanced_proxy_nginx_filtered_services is defined
+      {{ enhanced_proxy_nginx_filtered_services | selectattr('kind', 'eq', 'proxy')
+         | selectattr('proxy_mode', 'eq', 'traditional') | list }}
+    enhanced_proxy_nginx_all_oauth2_mode_services: >-
+      {{ enhanced_proxy_nginx_all_services | selectattr('kind', 'eq', 'proxy')
+         | selectattr('proxy_mode', 'eq', 'oauth2') | list }}
+
+- name: Validate service entries per kind
+  ansible.builtin.assert:
+    that:
+      - item.kind in enhanced_proxy_nginx_kind_templates
+      - item.kind not in enhanced_proxy_nginx_backend_kinds
+        or (item.backend_host is defined and item.backend_port is defined and item.domain is defined)
+      - item.kind not in (enhanced_proxy_nginx_backend_kinds + ['blank_443'])
+        or (item.ssl_domain is defined and item.ssl_domain in ssl_certificates)
+      - item.kind != 'raw' or item.server_config is defined
+    fail_msg: "Service {{ item.name }} (kind {{ item.kind }}) is missing required keys or names an unknown ssl_domain"
+    quiet: true
+  loop: "{{ enhanced_proxy_nginx_all_services }}"
+  loop_control:
+    label: "{{ item.name }}"
+
+- name: No two services may write the same file
+  ansible.builtin.assert:
+    that:
+      - enhanced_proxy_nginx_all_services | map(attribute='file') | list | length
+        == enhanced_proxy_nginx_all_services | map(attribute='file') | unique | list | length
+    fail_msg: "Duplicate site file names: {{ enhanced_proxy_nginx_all_services | map(attribute='file') | list }}"
+    quiet: true
+
+# Files that must not exist: retired domains, and default-443.conf while the
+# blank default is off (so turning the flag off removes it again).
+- name: Compute the retired site files
+  ansible.builtin.set_fact:
+    enhanced_proxy_nginx_retired_files: >-
+      {{ enhanced_proxy_nginx_retired_domains | map('regex_replace', '$', '.conf') | list
+         + ([] if enhanced_proxy_nginx_blank_default_443 | bool else ['default-443.conf']) }}
+
+- name: Refuse to retire a file that is still being deployed
+  ansible.builtin.assert:
+    that:
+      - (enhanced_proxy_nginx_retired_files | intersect(enhanced_proxy_nginx_all_services | map(attribute='file') | list)) | length == 0
+    fail_msg: >-
+      Retired vhosts overlap active services:
+      {{ enhanced_proxy_nginx_retired_files | intersect(enhanced_proxy_nginx_all_services | map(attribute='file') | list) }}
+    quiet: true
 
 - name: Display deployment information
   ansible.builtin.debug:
     msg:
-      - "Default Proxy Mode: {{ enhanced_proxy_nginx_role_config.mode }}"
-      - >-
-        OAuth2-Proxy Host:
-        {{ enhanced_proxy_nginx_oauth2_proxy_host | default('Not configured') }}:{{ enhanced_proxy_nginx_oauth2_proxy_port | default('4180') }}
+      - "Mode: {{ ('RENDER to ' ~ enhanced_proxy_nginx_render_dir) if enhanced_proxy_nginx_render_dir | length > 0 else 'apply' }}"
+      - "OAuth2-Proxy: {{ enhanced_proxy_nginx_oauth2_proxy_host | default('Not configured') }}:{{ enhanced_proxy_nginx_oauth2_proxy_port | default('4180') }}"
       - "Services with OAuth2: {{ enhanced_proxy_nginx_oauth2_mode_services | map(attribute='name') | list }}"
       - "Services without OAuth2: {{ enhanced_proxy_nginx_traditional_mode_services | map(attribute='name') | list }}"
-      - "Total services to deploy: {{ enhanced_proxy_nginx_filtered_services | length }}"
+      - "Other kinds: {{ enhanced_proxy_nginx_filtered_services | rejectattr('kind', 'eq', 'proxy') | map(attribute='name') | list }}"
+      - "nginx.conf managed: {{ enhanced_proxy_nginx_manage_main_conf }}; stream forwards: {{ enhanced_proxy_nginx_stream_forwards | length }}"
+      - "Retired files: {{ enhanced_proxy_nginx_retired_files }}"
 
-# SELinux configuration (needed for both modes)
-- name: Perform SELinux pre-deployment checks
-  ansible.builtin.include_tasks: selinux_pre_checks.yml
-  when: ansible_os_family == "RedHat"
-  tags: ["selinux", "proxy_selinux", "pre_check"]
+- name: Render to the controller
+  ansible.builtin.include_tasks: render.yml
+  when: enhanced_proxy_nginx_render_dir | length > 0
 
-- name: Configure SELinux for proxy backend ports
-  ansible.builtin.include_tasks: selinux_config.yml
-  when: ansible_os_family == "RedHat"
-  tags: ["selinux", "proxy_selinux"]
-
-# Common nginx setup
-- name: Create nginx configuration directories
-  ansible.builtin.file:
-    path: "{{ item }}"
-    state: directory
-    owner: root
-    group: root
-    mode: "0755"
-  loop:
-    - "{{ enhanced_proxy_nginx_sites_available | default('/etc/nginx/sites-available') }}"
-    - "{{ enhanced_proxy_nginx_sites_enabled | default('/etc/nginx/sites-enabled') }}"
-    - "{{ enhanced_proxy_nginx_conf_d | default('/etc/nginx/conf.d') }}"
-    - "/var/log/nginx"
-
-# OAuth2-specific configuration (only if OAuth2 services exist)
-- name: OAuth2 proxy configuration block
-  when: enhanced_proxy_nginx_oauth2_mode_services | length > 0
-  block:
-    - name: Generate OAuth2-Proxy location blocks
-      ansible.builtin.template:
-        src: oauth2-locations.conf.j2
-        dest: "{{ enhanced_proxy_nginx_conf_d | default('/etc/nginx/conf.d') }}/oauth2-locations.conf"
-        owner: root
-        group: root
-        mode: "0644"
-        backup: true
-      notify: reload nginx
-
-    - name: Generate OAuth2 authentication includes
-      ansible.builtin.template:
-        src: oauth2-auth.conf.j2
-        dest: "{{ enhanced_proxy_nginx_conf_d | default('/etc/nginx/conf.d') }}/oauth2-auth-{{ item }}.conf"
-        owner: root
-        group: root
-        mode: "0644"
-        backup: true
-      loop:
-        - "none"
-        - "simple"
-        - "groups"
-        - "roles"
-      notify: reload nginx
-
-    - name: Generate shared OAuth2 logout configuration
-      ansible.builtin.template:
-        src: oauth2-logout-shared.conf.j2
-        dest: "{{ enhanced_proxy_nginx_conf_d | default('/etc/nginx/conf.d') }}/oauth2-logout.conf"
-        owner: root
-        group: root
-        mode: "0644"
-        backup: true
-      when: enhanced_proxy_nginx_logout_config.enable_id_token_logout | default(true)
-      notify: reload nginx
-
-# Traditional proxy configuration (only if traditional services exist)
-- name: Traditional proxy configuration block
-  when: enhanced_proxy_nginx_traditional_mode_services | length > 0
-  block:
-    - name: Generate traditional proxy common configuration
-      ansible.builtin.template:
-        src: traditional-proxy-common.conf.j2
-        dest: "{{ enhanced_proxy_nginx_conf_d | default('/etc/nginx/conf.d') }}/traditional-proxy-common.conf"
-        owner: root
-        group: root
-        mode: "0644"
-        backup: true
-      notify: reload nginx
-
-    - name: Generate cache configuration if enabled
-      ansible.builtin.template:
-        src: proxy-cache.conf.j2
-        dest: "{{ enhanced_proxy_nginx_conf_d | default('/etc/nginx/conf.d') }}/proxy-cache.conf"
-        owner: root
-        group: root
-        mode: "0644"
-        backup: true
-      when: enhanced_proxy_nginx_traditional_proxy_config.enable_caching | default(false)
-      notify: reload nginx
-
-# Generate site configurations for all services
-- name: Generate nginx site configurations (unified)
-  ansible.builtin.template:
-    src: nginx-site-unified.conf.j2
-    dest: "{{ enhanced_proxy_nginx_sites_available | default('/etc/nginx/sites-available') }}/{{ item.domain }}.conf"
-    owner: root
-    group: root
-    mode: "0644"
-    backup: true
-  loop: "{{ enhanced_proxy_nginx_filtered_services }}"
-  notify: reload nginx
-
-- name: Enable nginx sites
-  ansible.builtin.file:
-    src: "{{ enhanced_proxy_nginx_sites_available | default('/etc/nginx/sites-available') }}/{{ item.domain }}.conf"
-    dest: "{{ enhanced_proxy_nginx_sites_enabled | default('/etc/nginx/sites-enabled') }}/{{ item.domain }}.conf"
-    state: link
-    force: true
-  loop: "{{ enhanced_proxy_nginx_filtered_services }}"
-  notify: reload nginx
-
-- name: Refuse to retire a domain that is still being deployed
-  ansible.builtin.assert:
-    that:
-      - (enhanced_proxy_nginx_retired_domains | intersect(enhanced_proxy_nginx_filtered_services | default([]) | map(attribute='domain') | list)) | length == 0
-    fail_msg: >-
-      enhanced_proxy_nginx_retired_domains overlaps active services:
-      {{ enhanced_proxy_nginx_retired_domains | intersect(enhanced_proxy_nginx_filtered_services | default([]) | map(attribute='domain') | list) }}
-    quiet: true
-  when: enhanced_proxy_nginx_retired_domains | length > 0
-
-- name: Remove retired vhosts
-  ansible.builtin.file:
-    path: "{{ item.1 }}/{{ item.0 }}.conf"
-    state: absent
-  loop: "{{ enhanced_proxy_nginx_retired_domains | product([enhanced_proxy_nginx_sites_enabled, enhanced_proxy_nginx_sites_available]) | list }}"
-  loop_control:
-    label: "{{ item.1 }}/{{ item.0 }}.conf"
-  notify: reload nginx
-
-- name: Remove default nginx configurations
-  ansible.builtin.file:
-    path: "{{ item }}"
-    state: absent
-  loop:
-    - "{{ enhanced_proxy_nginx_sites_enabled | default('/etc/nginx/sites-enabled') }}/default"
-    - "{{ enhanced_proxy_nginx_conf_d | default('/etc/nginx/conf.d') }}/default.conf"
-  notify: reload nginx
-
-# Cleanup old configurations
-- name: Clean up old OAuth2-specific configs if not needed
-  ansible.builtin.file:
-    path: "{{ enhanced_proxy_nginx_conf_d | default('/etc/nginx/conf.d') }}/{{ item }}"
-    state: absent
-  loop:
-    - "oauth2-locations.conf"
-    - "oauth2-logout.conf"
-  when: enhanced_proxy_nginx_oauth2_mode_services | length == 0
-  notify: reload nginx
-
-- name: Test nginx configuration
-  ansible.builtin.command: nginx -t
-  register: enhanced_proxy_nginx_test
-  changed_when: false
-
-- name: Display nginx test results
-  ansible.builtin.debug:
-    msg: "Nginx configuration test: {{ 'PASSED' if enhanced_proxy_nginx_test.rc == 0 else 'FAILED' }}"
-
-- name: Ensure nginx is running and enabled
-  ansible.builtin.systemd:
-    name: nginx
-    state: started
-    enabled: true
-
-- name: Display deployment summary
-  ansible.builtin.debug:
-    msg:
-      - "✅ Proxy deployment completed successfully"
-      - "Deployment mode: Mixed (OAuth2 + Traditional)"
-      - "OAuth2-protected services: {{ enhanced_proxy_nginx_oauth2_mode_services | map(attribute='name') | list }}"
-      - "Traditional proxy services: {{ enhanced_proxy_nginx_traditional_mode_services | map(attribute='name') | list }}"
-      - "Service domains configured: {{ enhanced_proxy_nginx_filtered_services | map(attribute='domain') | list }}"
-      - "Total services deployed: {{ enhanced_proxy_nginx_filtered_services | length }}"
+- name: Apply to the host
+  ansible.builtin.include_tasks: apply.yml
+  when: enhanced_proxy_nginx_render_dir | length == 0
