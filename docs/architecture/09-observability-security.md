@@ -14,7 +14,7 @@ flowchart LR
   end
   subgraph di["docker-internal 10.37.70.25"]
     alloy["Alloy<br/>:1514 tcp/udp, :1515/udp"]
-    vl[("VictoriaLogs :9428<br/>30 d, san tier")]
+    vl[("VictoriaLogs :9428<br/>90 d, san tier")]
     vm[("VictoriaMetrics :8428<br/>+ Influx 8089, Graphite 2003, OpenTSDB 4242")]
     influx[("InfluxDB 2 :8086<br/>bucket SensorData")]
     peanut["PeaNUT :8080"]
@@ -37,7 +37,7 @@ flowchart LR
 | Component | Host:port | Notes |
 |---|---|---|
 | Alloy 1.22.1 | .25:1514 tcp/udp (syslog), **.25:1515/udp (nginx access logs, RFC3164, JSON body)**, :12345 (UI) | Forwards to VictoriaLogs through its Loki-compatible endpoint. Config: docker-stacks `docker-internal/alloy/config.alloy` |
-| VictoriaLogs 1.55 | .25:9428, https://logs.push-lab.com (nginx-internal, SSO `admin,devops`) | about 22 GB, 30-day retention, san tier. Jobs include `syslog`, `technitium`, **`nginx`** |
+| VictoriaLogs 1.56 | .25:9428, https://logs.push-lab.com (nginx-internal, SSO `admin,devops`) | about 13 GB (2026-12-12), ~460 MB/day, 90-day retention (raised from 30 d on 2026-12-12; ~41 GB when full), san tier. Jobs include `opnsense`, `technitium`, **`nginx`** (`log_type` `access` = JSON requests, `error` = plain-text nginx warn+) |
 | VictoriaMetrics 1.158 + vmalert | .25:8428, vmalert :8880 | **Only scrape target is CrowdSec** (`prometheus.yml`). vmalert evaluates LogsQL recording rules against VictoriaLogs every 5 min (docker-stacks `victoriametrics/rules/security.yml`), e.g. `nginx:requests:count5m`, `fw:events:count5m`, `log:rows:count5m` |
 | Grafana 13.2 | .25:3002, grafana.push-lab.com | Datasources: VictoriaMetrics, VictoriaLogs (plugin), InfluxDB |
 | InfluxDB 2 | .25:8086 | UPS metrics from PeaNUT |

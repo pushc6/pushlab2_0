@@ -101,7 +101,7 @@ flowchart LR
 | semaphore | semaphore 2.19.17 (SQLite) | host net 3004 | local | semaphore.push-lab.com |
 | grafana | grafana-enterprise 13.4.0; Security folder dashboards + alerts provisioned from repo, alerts → apprise-api | 3002 | san | grafana.push-lab.com (own Keycloak OAuth) |
 | victoriametrics | 1.158.0 (400 d retention) + vmalert (security recording rules from VictoriaLogs) | 8428, 8089, 2003, 4242, 8880 | local | — |
-| victorialogs | 1.55.0 (30 d retention) | 9428 | san | logs.push-lab.com (SSO) |
+| victorialogs | 1.56.0 (90 d retention) | 9428 | san | logs.push-lab.com (SSO) |
 | alloy | 1.22.1 (config in repo; stream fields job,hostname,app,log_type) | 1514 tcp/udp, 1515/udp (nginx access logs), 12345 | local | — |
 | influxdb | influxdb 2 | 8086 | san | — |
 | mosquitto | 2.1.2 | 1883 | local | mqtt.rangernet.dev:8883 (TLS via both proxies) |

@@ -142,7 +142,7 @@ Pinning: `image:tag@sha256` (Renovate). Ports are host ports. Storage tiers: `sa
 |---|---|
 | komodo | Core :9120 + mongo 8.3 → komodo.push-lab.com |
 | semaphore | host network :3004, SQLite → semaphore.push-lab.com |
-| observability | grafana :3002 (san, Keycloak OAuth) → grafana.push-lab.com; victoriametrics :8428 (also 8089, 2003, 4242; 400d) + vmalert :8880 (LogsQL recording rules → security metrics); victorialogs :9428 (san, 30d, no auth of its own) → logs.push-lab.com (nginx-internal, SSO `admin,devops`; UI `/select/vmui/`); alloy syslog :1514 tcp/udp + **:1515/udp (nginx access logs, RFC3164, JSON body → `job="nginx",log_type="access"`; nginx error logs, plain text, tag `nginx_error` → `log_type="error"`)**, UI :12345 (config in docker-stacks, `_stream_fields=job,hostname,app,log_type`); Grafana Security folder + alerts are provisioned from docker-stacks, alerts → apprise-api 10.37.70.7:8000; influxdb2 :8086 (san) |
+| observability | grafana :3002 (san, Keycloak OAuth) → grafana.push-lab.com; victoriametrics :8428 (also 8089, 2003, 4242; 400d) + vmalert :8880 (LogsQL recording rules → security metrics); victorialogs :9428 (san, 90d (since 2026-12-12; ~460 MB/day, ~41 GB full), no auth of its own, `-delete.enable` off) → logs.push-lab.com (nginx-internal, SSO `admin,devops`; UI `/select/vmui/`); alloy syslog :1514 tcp/udp + **:1515/udp (nginx access logs, RFC3164, JSON body → `job="nginx",log_type="access"`; nginx error logs, plain text, tag `nginx_error` → `log_type="error"`, relabelled back to `app="nginx"`)**, UI :12345 (config in docker-stacks, `_stream_fields=job,hostname,app,log_type`); Grafana Security folder + alerts are provisioned from docker-stacks, alerts → apprise-api 10.37.70.7:8000; influxdb2 :8086 (san) |
 | mqtt | mosquitto :1883 (behind MQTTS :8883 on both proxies; host mqtt.rangernet.dev) |
 | auth | oauth2-proxy :4180 (keycloak-oidc, cookie domain `.push-lab.com`) |
 | llm gateway | bifrost :8081 (UI-managed providers, SQLite in named vol `bifrost-data`; secrets in Komodo env) → switchboard.push-lab.com (traditional, 600s proxy timeout) |
@@ -187,7 +187,7 @@ Ingress chains:
   | MQTTS :8883 | .25:1883 (`deploy_mqtt_proxy.yml`) |
   - Retired 2026-12-12: sso.push-lab.com.
 - **Internal:** client on VLAN 20 → split-DNS → **nginx-internal 10.37.70.24** :443.
-  - SSO gate (`proxy_mode: oauth2` + `auth_type` ≠ `none`): nginx `auth_request` → oauth2-proxy .25:4180 → Keycloak realm `prod` (group-gated, e.g. dozzle `admin,devops`).
+  - SSO gate (`proxy_mode: oauth2` + `auth_type` ≠ `none`): nginx `auth_request` → oauth2-proxy .25:4180 → Keycloak realm `prod` (group-gated, e.g. dozzle, logs `admin,devops`). Groups = Keycloak **groups**, delivered by the `groups` **Group Membership** mapper (full path off) in client `oauth2-proxy`'s dedicated scope (set 2026-12-12; it was a User Realm Role mapper, so every group gate 403'd). Session also carries roles as `role:<name>` / `role:<client>:<name>`. Debug a 403: oauth2-proxy log line `[AuthSuccess] … groups:[…]`.
   - SSO-gated vhosts: sonarr, radarr, lidarr, code, dozzle, logs, sab, zigbee, zwave.
   - Not gated at the proxy: dashboard, truenas, grafana (own OAuth), semaphore, komodo (100M body), switchboard, tracearr, synology, medianotifier, git (`oauth2` + `auth_type: none`; `/v2/` registry), digx [raw], zero [direct]; apex domains [static_root]; `_` :443 blank page.
   - Retired: aap, esxi, vsphere (2026-11-15); readarr, prusabawt, scrypted (2026-12-12).
@@ -294,6 +294,7 @@ Pipeline details:
     - Test from the same VLAN as the source.
 
 13. **NGINX2ROOT (2026-11-18):** HTTP/2 is intentionally **off** on every nginx proxy. The reasons are CVE-2026-123007 and CVE-2026-123633, which are fixed in nginx **1.31.9**. The switch is the role default `enhanced_proxy_nginx_http2_enabled: false` (both proxies run nginx 1.30.9, 2026-12-12). `raw` vhosts carry a `# SECURITY NGINX2ROOT` comment in their vars. `/etc/modprobe.d/nginx2root-sctp.conf` blocks SCTP. Don't re-enable HTTP/2 until `nginx -v` reports ≥ 1.31.9 or a vendor backport is installed. See findings A9 and `ansible/nginx2root_mitigation.yml`. **Permanent, keep after the patch:** the `security_baseline` role (site.yml, `reverse_proxies:rangernet-vps`) adds an auditd rule for any exec by nginx workers (`ausearch -k nginx_worker_exec -i`; any hit means likely RCE) and a persistent journal (1G cap).
+14. **Single-file bind mounts go stale on Komodo deploy (2026-12-12):** a git pull replaces the file (new inode); `compose up -d` with an unchanged compose file keeps the container, which still reads the old file. Fix: Komodo stack Extra Args `--force-recreate`. Set on **alloy** (verified 2026-12-12); recommended for **oauth2proxy, victoriametrics, caddy** (check the stack config). Not bifrost (config.json only seeds; recreate kills long LLM streams), renovate (run-once, re-mounts each start), plex (DBRepair.sh), and **never komodo** (recreates its own Periphery mid-deploy). Folder mounts (vmalert `rules/`, caddy `sites/`) don't go stale; vmalert re-reads every 5m.
 
 ## 10. Where to change things
 | Change | File |
