@@ -44,7 +44,7 @@ flowchart LR
 
 | Zone | Type | Records come from |
 |---|---|---|
-| `localdomain` | Primary on ns01, secondary on ns02 | `hosts_registry.yml` → `technitium.yml` (records-as-code) |
+| `localdomain` | Primary on ns01, secondary on ns02 | Hand-managed on ns01, replicated to ns02 by zone transfer. `hosts_registry.yml` declares hosts and aliases but **no playbook applies it** (findings D14) |
 | `push-lab.com`, `ryanpampush.com`, `patreons7.club`, `rangernet.dev` | Forwarder zones with internal overrides (split horizon) | Hand-maintained in Technitium. `public_dns_records` in `hosts_registry.yml` documents them, but **no playbook applies it** |
 | `10.37.X.in-addr.arpa` | Reverse, one per VLAN | Technitium |
 
@@ -76,6 +76,6 @@ Failover is manual: enable the ns02 scopes in Technitium. TODO(owner): confirm t
 
 ## Operations
 
-- **Change a record:** edit `hosts_registry.yml` and run the Technitium template in Semaphore (project 1, template 13). API tokens are Semaphore env `TECHNITIUM_API_TOKEN_NS01` / `_NS02`.
+- **Change a record:** add it on ns01 (web UI :5380 or the API); `localdomain` reaches ns02 by zone transfer, but split-horizon overrides (push-lab.com etc.) must be added on **both** servers. Then mirror it in `hosts_registry.yml` by hand: the Technitium template in Semaphore (project 1, template 13) deploys the server and secondary zones but does not apply records (findings D14). API tokens are Semaphore env `TECHNITIUM_API_TOKEN_NS01` / `_NS02`.
 - **Upgrade Technitium:** Renovate bumps the digest in docker-stacks, then Komodo redeploys. Snapshots are at `/var/backups/technitium-*` on ns02.
 - **Naming history:** dns01/dns02 were renamed to ns01/ns02 on 2026-09-07. The Terraform key is still `dns02` and the vCenter VM name is `dns02` (`docs/ns-names.md`).

@@ -82,8 +82,8 @@ Terraform manages only gitea, dns02/ns02 and packer_builder (`terraform/envs/pro
 - **ns01** is the Technitium container on docker-secure (host network, :53, :67, web :5380). It is SOA primary and the active DHCP server (8 scopes). Komodo stack `technitium-ns01`; image `technitium/dns-server:latest` pinned by digest.
 - **ns02** is the Technitium container on VM `dns02` (hostname `ns02.localdomain`, AlmaLinux 10.2). It is a secondary that receives zone transfers from ns01. Its DHCP scopes mirror ns01 but are disabled; they are standby with a 5000 ms offer delay plus a reservation-sync timer. Komodo stack `technitium-ns02`; config in `/opt/technitium/config`.
 - Zones:
-  - `localdomain` is authoritative; `technitium_dns.zone`; records-as-code via `hosts_registry.yml`.
-  - Forwarder/split-horizon zones: push-lab.com, ryanpampush.com, patreons7.club, rangernet.dev (records hand-maintained in Technitium; `public_dns_records` documents them but no playbook applies it).
+  - `localdomain` is authoritative; `technitium_dns.zone`. **Records are hand-managed in the ns01 UI/API (replicated to ns02 by AXFR).** `hosts_registry.yml` declares hosts and `aliases`, but no playbook reads them (findings D14): none of docker-internal's 11 aliases exist except `victorialogs.localdomain` (CNAME → docker-internal.localdomain, added by hand 2026-12-13).
+  - Forwarder/split-horizon zones: push-lab.com, ryanpampush.com, patreons7.club, rangernet.dev (records hand-maintained in Technitium **separately on ns01 and ns02, no replication**; `public_dns_records` documents them but no playbook applies it). push-lab.com has a **public wildcard → WAN 50.5.242.195**, so a name missing internally resolves to the WAN instead of failing. ns02 lacks `logs.push-lab.com` (findings C15).
   - Reverse zones for each VLAN.
 - Upstream: ControlD 76.76.2.198 / 76.76.10.198. Query logs go as syslog to Alloy 10.37.70.25:1514.
 - Ansible: `ansible/technitium.yml` (Semaphore project 1, template 13). API tokens are Semaphore env `TECHNITIUM_API_TOKEN_NS0X`.
@@ -142,7 +142,7 @@ Pinning: `image:tag@sha256` (Renovate). Ports are host ports. Storage tiers: `sa
 |---|---|
 | komodo | Core :9120 + mongo 8.3 → komodo.push-lab.com |
 | semaphore | host network :3004, SQLite → semaphore.push-lab.com |
-| observability | grafana :3002 (san, Keycloak OAuth) → grafana.push-lab.com; victoriametrics :8428 (also 8089, 2003, 4242; 400d) + vmalert :8880 (LogsQL recording rules → security metrics); victorialogs :9428 (san, 90d (since 2026-12-12; ~460 MB/day, ~41 GB full), no auth of its own, `-delete.enable` off) → logs.push-lab.com (nginx-internal, SSO `admin,devops`; UI `/select/vmui/`); alloy syslog :1514 tcp/udp + **:1515/udp (nginx access logs, RFC3164, JSON body → `job="nginx",log_type="access"`; nginx error logs, plain text, tag `nginx_error` → `log_type="error"`, relabelled back to `app="nginx"`)**, UI :12345 (config in docker-stacks, `_stream_fields=job,hostname,app,log_type`); Grafana Security folder + alerts are provisioned from docker-stacks, alerts → apprise-api 10.37.70.7:8000; influxdb2 :8086 (san) |
+| observability | grafana :3002 (san, Keycloak OAuth) → grafana.push-lab.com; victoriametrics :8428 (also 8089, 2003, 4242; 400d) + vmalert :8880 (LogsQL recording rules → security metrics); victorialogs :9428 (san, 90d (since 2026-12-12; ~460 MB/day, ~41 GB full), no auth of its own, `-delete.enable` off) → logs.push-lab.com (nginx-internal, SSO `admin,devops`; UI `/select/vmui/`); alloy syslog :1514 tcp/udp + **:1515/udp (nginx access logs, RFC3164, JSON body → `job="nginx",log_type="access"`; nginx error logs, plain text, tag `nginx_error` → `log_type="error"`, relabelled back to `app="nginx"`)**, UI :12345 (config in docker-stacks, `_stream_fields=job,hostname,app,log_type`); **Docker container logs (since 2026-12-13):** an `alloy-docker` agent on docker, docker-internal, docker-secure and ns02 (docker-stacks `shared/alloy-docker`, root + docker.sock, UI 127.0.0.1:12346) pushes every container's stdout/stderr to `victorialogs.localdomain:9428` as `{job="docker",hostname=<host>,app=<container>,log_type="container"}`; fields `stream`, `compose_project`, `compose_service`; JSON lines unpacked under `log.*` (`message_fields_prefix=log.`). Dropped: `komodo-mongo`, itself, label `logs.ship=false` (lidarr, error loop). First start capped at 24 h. rangernet-vps not shipped (no safe path to :9428); Grafana Security folder + alerts are provisioned from docker-stacks, alerts → apprise-api 10.37.70.7:8000; influxdb2 :8086 (san) |
 | mqtt | mosquitto :1883 (behind MQTTS :8883 on both proxies; host mqtt.rangernet.dev) |
 | auth | oauth2-proxy :4180 (keycloak-oidc, cookie domain `.push-lab.com`) |
 | llm gateway | bifrost :8081 (UI-managed providers, SQLite in named vol `bifrost-data`; secrets in Komodo env) → switchboard.push-lab.com (traditional, 600s proxy timeout) |
@@ -299,7 +299,7 @@ Pipeline details:
 ## 10. Where to change things
 | Change | File |
 |---|---|
-| Add/rename host IP, DNS record | `ansible/group_vars/all/hosts_registry.yml` → run technitium.yml |
+| Add/rename host IP, DNS record | Technitium on ns01 (UI :5380 or API; ns02 follows by AXFR for `localdomain`). Keep `ansible/group_vars/all/hosts_registry.yml` in step by hand: technitium.yml does **not** apply it |
 | New VM | `terraform/envs/prod/prod.tfvars` (+ module `terraform/modules/vm`) → PR to main |
 | Host firewall | `ansible/inventories/*/host_vars/<host>.yml` (`firewall_hardened_*`) via Semaphore |
 | OPNsense rule/alias | `ansible/group_vars/opnsense/vars.yml` → `opnsense.yml` |
@@ -307,5 +307,6 @@ Pipeline details:
 | DMZ vhost | `ansible/group_vars/nginxdmz/proxy_vars_enhanced.yml` → `deploy_proxy_enhanced.yml -e target_group=nginxdmz` |
 | Proxy `nginx.conf`, upstreams, stream forwards | `enhanced_proxy_nginx_main_conf` / `enhanced_proxy_nginx_upstreams` / `enhanced_proxy_nginx_stream_forwards` in the same group vars |
 | nginx access-log shipping | sender: role vars `enhanced_proxy_nginx_vlogs_*`; receiver: docker-stacks `docker-internal/alloy/config.alloy` (:1515/udp) |
+| Docker container-log shipping | docker-stacks `shared/alloy-docker/` (one copy; Komodo stacks `alloy-docker-{internal,docker,ns01,ns02}`, env `HOST_LABEL`). Opt a container out with label `logs.ship: "false"` |
 | Container change | `docker-stacks/<host>/<stack>/compose` → PR → Komodo webhook |
 | Add Komodo host | `komodo-periphery.yml` + register server (see memory/runbook `docs/dns02-komodo.md`) |
