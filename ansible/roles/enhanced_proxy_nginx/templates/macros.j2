@@ -27,6 +27,21 @@ access_log syslog:server={{ enhanced_proxy_nginx_vlogs_server }},facility=local7
 {% endif -%}
 {% endmacro %}
 
+{#- The VictoriaLogs error_log directive, without indentation or newline.
+    Same listener as access logs; the tag (syslog app name) tells Alloy to
+    label it log_type="error". nginx sets the severity from the level. -#}
+{% macro vlogs_error_directive() -%}
+error_log syslog:server={{ enhanced_proxy_nginx_vlogs_server }},facility=local7,tag={{ enhanced_proxy_nginx_vlogs_error_tag }} {{ enhanced_proxy_nginx_vlogs_error_level }};
+{%- endmacro %}
+
+{#- The VictoriaLogs error line that follows every server-level file error_log
+    (a server error_log replaces the inherited ones, like access_log). -#}
+{% macro vlogs_error_line(svc, indent=4) -%}
+{% if enhanced_proxy_nginx_vlogs_enabled | bool and enhanced_proxy_nginx_vlogs_errors_enabled | bool and svc.vlogs | default(true) | bool -%}
+{{ ' ' * indent }}{{ vlogs_error_directive() }}
+{% endif -%}
+{% endmacro %}
+
 {#- Per-vhost file logs (+ VictoriaLogs). `log_name` defaults to the domain. -#}
 {% macro logs(svc, indent=4, format='') -%}
 {% set p = ' ' * indent -%}
@@ -34,6 +49,7 @@ access_log syslog:server={{ enhanced_proxy_nginx_vlogs_server }},facility=local7
 {{ p }}access_log /var/log/nginx/{{ n }}.access.log{{ (' ' ~ format) if format else '' }};
 {{ vlogs_line(svc, indent) -}}
 {{ p }}error_log /var/log/nginx/{{ n }}.error.log;
+{{ vlogs_error_line(svc, indent) -}}
 {% endmacro %}
 
 {#- Standard proxied-location headers (Host, client IP, scheme). -#}

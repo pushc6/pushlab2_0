@@ -207,6 +207,13 @@ enhanced_proxy_nginx_blank_default_443_ssl_domain: "push-lab.com"
 # Query strings are never logged: path and referer are cut at '?' (Plex tokens).
 enhanced_proxy_nginx_vlogs_enabled: false
 enhanced_proxy_nginx_vlogs_server: "10.37.70.25:1515"
+# Error logs too (needs vlogs_enabled): every file error_log gets a syslog
+# error_log after it, tagged `nginx_error` so Alloy labels it log_type="error"
+# ({job="nginx", log_type="error"}). Plain text, not JSON. Per service
+# `vlogs: false` opts out of both.
+enhanced_proxy_nginx_vlogs_errors_enabled: true
+enhanced_proxy_nginx_vlogs_error_level: "warn"
+enhanced_proxy_nginx_vlogs_error_tag: "nginx_error"
 enhanced_proxy_nginx_vlogs_fields:
   _msg: "$request_method $host$vl_path $status"
   ts: "$time_iso8601"

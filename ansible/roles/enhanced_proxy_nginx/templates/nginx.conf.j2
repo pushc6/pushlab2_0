@@ -31,6 +31,9 @@ worker_processes {{ c.worker_processes | default('auto') }};
 {{ d }};
 {% endfor %}
 error_log /var/log/nginx/error.log;
+{% if enhanced_proxy_nginx_vlogs_enabled | bool and enhanced_proxy_nginx_vlogs_errors_enabled | bool %}
+error_log syslog:server={{ enhanced_proxy_nginx_vlogs_server }},facility=local7,tag={{ enhanced_proxy_nginx_vlogs_error_tag }} {{ enhanced_proxy_nginx_vlogs_error_level }};
+{% endif %}
 pid /run/nginx.pid;
 
 # Load dynamic modules. See /usr/share/doc/nginx/README.dynamic.
