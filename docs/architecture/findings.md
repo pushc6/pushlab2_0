@@ -49,6 +49,8 @@ Risks, drift and discrepancies found while compiling these docs (2026-11-15). Th
 | C11 | Low | prusa3dbawkz has a `copyparty_default` Docker network with no container | live | Prune |
 | C12 | Low | NFS exports reference unknown hosts **10.37.70.10** (Synology `/volume1/ESXi`) and **10.37.70.11** (`/volume1/Backup`). `/nfs/docker` is mounted on docker but unused | showmount | Prune exports and the mount |
 | C13 | Low | Gitea SSH host key for name `gitea` doesn't match (`~/.ssh/known_hosts` line 193); the IP entry does match | SSH survey | Verify the new key out-of-band, then refresh known_hosts |
+| C14 | Med | **No json-file log rotation on docker-internal**: `daemon.json` sets DNS only. 809 MB of container logs (2026-12-12), 611 MB of it `komodo-mongo`, back to 2026-06 | live `du /var/lib/docker/containers/*/*-json.log` | Add `"log-opts": {"max-size": "20m", "max-file": "3"}` via Ansible (applies to containers created afterwards); docker host too. Container logs are in VictoriaLogs since 2026-12-13 |
+| C15 | Low | **`logs.push-lab.com` doesn't resolve on ns02** (ns01 → 10.37.70.24). push-lab.com split-horizon records are kept by hand per server and don't replicate; the public wildcard means a missing internal record silently resolves to the WAN IP | `dig @10.37.20.254 logs.push-lab.com` (2026-12-13) | Add the record on ns02; diff the internal overrides between ns01 and ns02 |
 
 ## D. Documentation & inventory drift
 
@@ -67,3 +69,4 @@ Risks, drift and discrepancies found while compiling these docs (2026-11-15). Th
 | D11 | docker-stacks `ENVIRONMENT.md` versions are stale (komodo 2.2.0 → 2.3.4, renovate 43 → 44, …); it still mentions Loki and dead ports 3010/3600 | docker-stacks |
 | D12 | `truenas_proxy.yml` targets a host `truenas-proxy` that is in no inventory | ansible/ |
 | D13 | The vDS has unused "Stage" port groups (VLAN 120–170, 1100) | vCenter |
+| D14 | Docs said `localdomain` records are "records-as-code via `hosts_registry.yml` → technitium.yml", but no playbook reads `aliases` or `dns_record` (the technitium role only creates secondary zones). None of docker-internal's 11 aliases existed; `victorialogs.localdomain` was added by hand 2026-12-13. Docs corrected; either write a sync or drop the `aliases` lists | `ansible/group_vars/all/hosts_registry.yml`, `roles/technitium/` |
