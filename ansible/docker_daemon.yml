@@ -1,12 +1,15 @@
 ---
 # Manage /etc/docker/daemon.json on the on-premise Docker host(s).
 #
-# Scoped to the `dockerhost` group only. Any other Docker host must first define
-# its own docker_daemon_extra_options in host_vars (capturing that host's TLS /
-# socket / runtime settings) before being added here -- otherwise the render
-# would drop its host-specific daemon configuration.
+# Every Docker host that runs compose stacks. A host's existing daemon.json
+# keys must be captured in its docker_daemon_extra_options (host_vars) BEFORE
+# it is added here -- otherwise the render would drop them:
+#   docker           TLS API, runtimes, IPv6, metrics  (host_vars/docker.yml)
+#   docker-internal  dns                               (host_vars/docker-internal.localdomain.yml)
+#   docker-secure, ns02, rangernet-vps: had no daemon.json (2026-12-13)
+# ns02 is in the prod inventory, the rest in manual/, so one run per inventory.
 - name: Configure Docker daemon
-  hosts: dockerhost
+  hosts: dockerhost:docker_internal:docker_secure:ns02:rangernet-vps
   become: true
   roles:
     - docker_daemon
