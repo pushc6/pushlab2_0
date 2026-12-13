@@ -3,6 +3,16 @@
 # Monitoring, Authentication, and Infrastructure Services
 
 # =============================================================================
+# Docker daemon (/etc/docker/daemon.json) - managed by the docker_daemon role
+# =============================================================================
+# Deep-merged over the role's policy defaults (json-file max-size=10m/max-file=3,
+# live-restore). These are the keys the hand-written daemon.json had.
+docker_daemon_extra_options:
+  dns:
+    - "10.37.70.2"
+    - "127.0.0.1"
+
+# =============================================================================
 # OS Updates
 # =============================================================================
 # Semaphore runs here. Upgrading docker or rebooting mid-run kills the
