@@ -8,7 +8,9 @@ location /oauth2/ {
     proxy_set_header X-Real-IP $remote_addr;
     proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
     proxy_set_header X-Forwarded-Proto $scheme;
-    proxy_set_header X-Auth-Request-Redirect $scheme://$host$request_uri;
+    # No X-Auth-Request-Redirect: set to $request_uri it pointed /oauth2/sign_out
+    # (no ?rd=) back at itself, an endless 302 loop. Every login/logout path
+    # passes ?rd= explicitly; without it oauth2-proxy falls back to "/".
     
     # OAuth2 optimizations
     proxy_connect_timeout {{ enhanced_proxy_nginx_proxy_timeout }};
