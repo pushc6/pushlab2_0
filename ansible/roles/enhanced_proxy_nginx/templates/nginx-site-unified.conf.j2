@@ -304,6 +304,7 @@ server {
     error_log /dev/null;
 {% else %}
     error_log /var/log/nginx/{{ item.domain }}.error.log;
+{{ m.vlogs_error_line(item) -}}
 {% endif %}
 }
 

@@ -305,6 +305,7 @@ oauth2_services:
           access_log /var/log/nginx/speedtest.push-lab.com.access.log;
           access_log syslog:server={{ enhanced_proxy_nginx_vlogs_server }},facility=local7,tag=nginx,severity=info vl_json;
           error_log /var/log/nginx/speedtest.push-lab.com.error.log;
+          error_log syslog:server={{ enhanced_proxy_nginx_vlogs_server }},facility=local7,tag={{ enhanced_proxy_nginx_vlogs_error_tag }} {{ enhanced_proxy_nginx_vlogs_error_level }};
       }
 
   # --- Root domain landing pages (homepage on docker-internal) ---

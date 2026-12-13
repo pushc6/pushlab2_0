@@ -18,6 +18,9 @@ server {
     {{ m.vlogs_directive() }}
 {% endif %}
     error_log  /var/log/nginx/default-443.error.log;
+{% if enhanced_proxy_nginx_vlogs_enabled | bool and enhanced_proxy_nginx_vlogs_errors_enabled | bool %}
+    {{ m.vlogs_error_directive() }}
+{% endif %}
 
     location / {
         default_type text/html;
