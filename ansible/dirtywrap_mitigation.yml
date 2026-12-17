@@ -1,0 +1,118 @@
+---
+# SECURITY DIRTYWRAP mitigation (2026-12-17)
+# Ref: https://agus.red/DirtyWrap
+#
+# CVE-2026-145930 "Dirty Wrap": a kTLS bug (net/tls, splice + send) lets an unprivileged
+# local user write into the page cache of any file they can read (e.g. /bin/su) and get
+# root. It also escapes a default Docker container to host root. Every kernel since
+# v4.20 is affected (plus distro backports). Upstream fix 80a141905909 (v7.4-rc6);
+# stable 6.1.195, 6.6.165, 6.12.122, 6.18.68, 7.3.9. On 2026-12-17 there was no fixed
+# Ubuntu 24.04 kernel yet, and the RHEL 9.9 / Alma 10.3 changelogs did not list the CVE.
+#
+# This playbook stops the tls module from loading, and unloads it if it is loaded and
+# idle. Nothing in the lab uses kernel TLS (TlsCurr* = 0, no ulp:tls sockets, nginx
+# has no ktls option), and bonding is not used. Note that the rule also blocks bonding,
+# which depends on tls.
+# `blacklist tls` is NOT enough: bonding pulls tls in as a dependency.
+#
+# Find what is still mitigated:  grep -rn DIRTYWRAP /etc/modprobe.d
+#
+# REVERT once the running kernel includes the fix (Ubuntu USN / RHEL+Alma errata list
+# CVE-2026-145930, or `uname -r` >= a fixed stable), and the host has rebooted into it:
+#   ansible-playbook -i inventories/manual dirtywrap_mitigation.yml -e dirtywrap_state=absent
+#   ansible-playbook -i inventories/prod/hosts.yml dirtywrap_mitigation.yml -e dirtywrap_state=absent
+# Revert only removes the rule; tls loads on demand again. Revert per host with --limit.
+#
+# Usage:
+#   ansible-playbook -i inventories/manual dirtywrap_mitigation.yml            # Ubuntu, RHEL, Pis, VPS
+#   ansible-playbook -i inventories/prod/hosts.yml dirtywrap_mitigation.yml    # Alma (gitea, ns02, packer)
+#   add --check --diff for a dry run.
+
+- name: DIRTYWRAP - block the tls (kTLS) kernel module
+  hosts: all:!opnsense
+  become: true
+  gather_facts: false
+  tags: ["dirtywrap", "tls", "security"]
+  vars:
+    dirtywrap_state: present # present = mitigate, absent = revert
+    dirtywrap_conf: /etc/modprobe.d/dirtywrap-tls.conf
+  tasks:
+    - name: Check dirtywrap_state
+      ansible.builtin.assert:
+        that: dirtywrap_state in ['present', 'absent']
+        fail_msg: "dirtywrap_state must be present or absent, got {{ dirtywrap_state }}"
+        quiet: true
+
+    - name: Read running kernel
+      ansible.builtin.command: uname -r
+      register: dirtywrap_kernel
+      changed_when: false
+      check_mode: false # read-only
+
+    # ---------- revert ----------
+    - name: Remove modprobe rule blocking tls (revert)
+      ansible.builtin.file:
+        path: "{{ dirtywrap_conf }}"
+        state: absent
+      when: dirtywrap_state == 'absent'
+
+    - name: Report revert
+      ansible.builtin.debug:
+        msg: "DIRTYWRAP rule removed on {{ inventory_hostname }} (kernel {{ dirtywrap_kernel.stdout }}). Make sure this kernel has the CVE-2026-145930 fix."
+      when: dirtywrap_state == 'absent'
+
+    # ---------- mitigate ----------
+    - name: Mitigate
+      when: dirtywrap_state == 'present'
+      block:
+        - name: Install modprobe rule blocking tls
+          ansible.builtin.copy:
+            dest: "{{ dirtywrap_conf }}"
+            owner: root
+            group: root
+            mode: "0644"
+            content: |
+              # SECURITY DIRTYWRAP: block kTLS. CVE-2026-145930 lets a local user (or a container) write the page cache of readable files and get root.
+              # Installed 2026-12-17. Remove once the running kernel includes the fix:
+              #   ansible-playbook dirtywrap_mitigation.yml -e dirtywrap_state=absent
+              # Ref: https://agus.red/DirtyWrap
+              install tls /bin/false
+
+        - name: Check whether tls is loaded
+          ansible.builtin.command: grep -q '^tls ' /proc/modules
+          register: dirtywrap_tls_loaded
+          changed_when: false
+          failed_when: false
+          check_mode: false # read-only
+
+        - name: Count kTLS sockets in use
+          ansible.builtin.shell: |
+            set -o pipefail
+            awk '/^TlsCurr/{s+=$2} END{print s+0}' /proc/net/tls_stat
+          args:
+            executable: /bin/bash
+          register: dirtywrap_ktls_inuse
+          changed_when: false
+          check_mode: false # read-only
+          when: dirtywrap_tls_loaded.rc == 0
+
+        - name: Unload idle tls module
+          ansible.builtin.command: modprobe -r tls
+          register: dirtywrap_unload
+          changed_when: dirtywrap_unload.rc == 0
+          failed_when: false
+          when:
+            - dirtywrap_tls_loaded.rc == 0
+            - dirtywrap_ktls_inuse.stdout | int == 0
+
+        - name: Warn if tls is still loaded
+          ansible.builtin.debug:
+            msg: >-
+              WARNING: tls is still loaded on {{ inventory_hostname }}
+              (kTLS sockets in use: {{ dirtywrap_ktls_inuse.stdout | default('?') }};
+              modprobe -r: {{ dirtywrap_unload.stderr | default('skipped') | trim }}).
+              Find the user (ss -tanpe | grep ulp:tls, or bonding) or reboot to finish the mitigation.
+          when:
+            - dirtywrap_tls_loaded.rc == 0
+            - not ansible_check_mode
+            - dirtywrap_unload is skipped or dirtywrap_unload.rc != 0
