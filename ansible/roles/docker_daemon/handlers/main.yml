@@ -8,3 +8,8 @@
   ansible.builtin.systemd:
     name: docker
     state: reloaded
+
+# daemon-reload only: never restart docker-stop-on-shutdown (ExecStop stops all containers).
+- name: Reload systemd
+  ansible.builtin.systemd:
+    daemon_reload: true

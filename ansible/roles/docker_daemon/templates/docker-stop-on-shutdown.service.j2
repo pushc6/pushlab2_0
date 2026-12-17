@@ -1,0 +1,29 @@
+# {{ ansible_managed }}
+# Stops containers cleanly at system shutdown, while dockerd, containerd and NFS
+# are still up (live-restore would otherwise leave them to be killed after the
+# NFS unmount), and starts them again on the next boot. See
+# /usr/local/sbin/docker-stop-on-shutdown.
+#
+# Units stop in reverse After= order, so this stops BEFORE docker, containerd
+# and remote filesystems. Wants= (not Requires=/BindsTo=) on purpose: a docker
+# restart or upgrade does NOT stop this unit, so live-restore still keeps
+# containers up then.
+#
+# WARNING: `systemctl stop|restart docker-stop-on-shutdown` stops every container.
+[Unit]
+Description=Stop Docker containers cleanly before shutdown, restart them on boot
+Wants=docker.service network-online.target
+After=docker.service containerd.service network-online.target remote-fs.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+Environment=DOCKER_STOP_TIMEOUT={{ docker_daemon_stop_on_shutdown_timeout }}
+ExecStart=/usr/local/sbin/docker-stop-on-shutdown start
+ExecStop=/usr/local/sbin/docker-stop-on-shutdown stop
+# docker stops containers in parallel; leave headroom over the per-container timeout.
+TimeoutStartSec=300
+TimeoutStopSec={{ docker_daemon_stop_on_shutdown_timeout + 90 }}
+
+[Install]
+WantedBy=multi-user.target

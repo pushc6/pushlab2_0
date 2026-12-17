@@ -20,3 +20,35 @@
     # daemon.json would block the next full daemon restart.
     validate: "python3 -m json.tool %s"
   notify: Reload docker
+
+# --- Clean container stop at shutdown (live-restore leaves them running) ---
+- name: Install docker-stop-on-shutdown script
+  ansible.builtin.copy:
+    src: docker-stop-on-shutdown.sh
+    dest: /usr/local/sbin/docker-stop-on-shutdown
+    owner: root
+    group: root
+    mode: "0755"
+  when: docker_daemon_stop_on_shutdown | bool
+
+- name: Install docker-stop-on-shutdown.service
+  ansible.builtin.template:
+    src: docker-stop-on-shutdown.service.j2
+    dest: /etc/systemd/system/docker-stop-on-shutdown.service
+    owner: root
+    group: root
+    mode: "0644"
+  when: docker_daemon_stop_on_shutdown | bool
+  notify: Reload systemd
+
+- name: Flush handlers so systemd sees the unit before it is enabled
+  ansible.builtin.meta: flush_handlers
+
+# Enable and start only. Starting runs ExecStart, a no-op without saved state.
+# NEVER restart this unit from Ansible: its ExecStop stops every container.
+- name: Enable docker-stop-on-shutdown.service
+  ansible.builtin.systemd:
+    name: docker-stop-on-shutdown.service
+    enabled: true
+    state: started
+  when: docker_daemon_stop_on_shutdown | bool

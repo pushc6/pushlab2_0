@@ -116,7 +116,7 @@ Terraform manages only gitea, dns02/ns02 and packer_builder (`terraform/envs/pro
 Ansible roles (site.yml):
 - **all:** `system_users`, `network_interfaces`, `firewall_hardened`, `tailscale`*, `crowdsec`* (*only where enabled), updates (`update_all.yml`: crowdsec and ns02 first, docker-internal **last**)
 - **docker_hosts:** `docker`
-- **dockerhost:** `docker_daemon`
+- **dockerhost:** `docker_daemon` (via `docker_daemon.yml` on dockerhost, docker_internal, docker_secure, ns02, rangernet-vps). It renders `daemon.json` (`live-restore: true`) and, since 2026-12-17, installs `docker-stop-on-shutdown.service`. Because of live-restore, dockerd leaves containers running at shutdown, so they used to be killed after the NFS unmount (~90 s hang, no clean stop). The unit `docker stop`s them first and `docker start`s them on boot (otherwise `unless-stopped` ones stay down). **Never `systemctl restart`/`stop` it: its ExecStop stops every container.** Disable with `docker_daemon_stop_on_shutdown: false`
 - **docker_internal:** `nfs_client`
 - **gitea:** `mount_data_disk`, `system_hostname`, `gitea`
 - **ns02:** `technitium`

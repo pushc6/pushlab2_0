@@ -1,7 +1,7 @@
 ---
 galaxy_info:
   author: Infrastructure Team
-  description: Declaratively manage /etc/docker/daemon.json (log rotation, live-restore, host extras)
+  description: Declaratively manage /etc/docker/daemon.json (log rotation, live-restore, host extras) and clean container stop at shutdown
   company: Homelab
   license: MIT
   min_ansible_version: "2.15"

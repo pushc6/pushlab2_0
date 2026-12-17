@@ -20,6 +20,13 @@ docker_daemon_log_opts:
 #     stopping workloads.
 docker_daemon_live_restore: true
 
+# --- Because of live-restore, dockerd does not stop containers at system shutdown;
+#     they get killed after NFS is unmounted. docker-stop-on-shutdown.service stops
+#     them first (docker stop, this many seconds each, in parallel) and starts the
+#     ones it stopped again on boot (unless-stopped would otherwise stay down).
+docker_daemon_stop_on_shutdown: true
+docker_daemon_stop_on_shutdown_timeout: 30
+
 docker_daemon_base_options:
   log-driver: "{{ docker_daemon_log_driver }}"
   log-opts: "{{ docker_daemon_log_opts }}"
