@@ -54,6 +54,16 @@ nfs_client_mounts:
     path: /srv/docker/san
     opts: "defaults,_netdev"
 
+# Docker-published ports that not everybody may reach (docker_port_guard role;
+# firewalld rules below do not apply to Docker-published ports).
+docker_port_guard_rules:
+  # The app believes the X-Email header, so whoever reaches the port can claim to be
+  # any user. Only nginx-internal, which sets the header after SSO, may connect.
+  - port: 8095
+    name: "OSINT suite (osint.push-lab.com)"
+    sources:
+      - "10.37.70.24" # nginx-internal
+
 # SSH access (host-specific)
 firewall_hardened_ssh_allowed_subnets:
   - "10.37.20.0/24" # trusted_vlan

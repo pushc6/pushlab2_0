@@ -1,0 +1,17 @@
+---
+galaxy_info:
+  author: Infrastructure Team
+  description: Limit which sources may reach Docker-published ports (own nftables table)
+  company: Homelab
+  license: MIT
+  min_ansible_version: "2.15"
+  platforms:
+    - name: Ubuntu
+      versions: ["all"]
+  galaxy_tags:
+    - docker
+    - firewall
+
+dependencies: []
+collections:
+  - ansible.builtin

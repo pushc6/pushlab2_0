@@ -1,0 +1,13 @@
+# Managed by Ansible (role: docker_port_guard). Do not edit on the host.
+[Unit]
+Description=Limit who may reach Docker-published ports
+After=nftables.service
+Before=docker.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/sbin/nft -f /etc/docker-port-guard.nft
+
+[Install]
+WantedBy=multi-user.target

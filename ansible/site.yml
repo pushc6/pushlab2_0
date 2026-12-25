@@ -17,6 +17,11 @@
   when: "'dockerhost' in groups"
   tags: ["docker", "daemon", "apps"]
 
+- name: Limit access to Docker-published ports
+  import_playbook: docker_port_guard.yml
+  when: "'docker_internal' in groups"
+  tags: ["docker", "firewall", "security"]
+
 # Mount the tiered NFS storage (/srv/docker/san) on docker hosts. No-op on a host
 # that does not define nfs_client_mounts. Add docker_secure / dockerhost here as
 # they are migrated to the /srv/docker layout (docs/host-storage-migration.md).

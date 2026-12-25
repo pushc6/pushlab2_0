@@ -1,0 +1,16 @@
+---
+# Limit who may reach a port that Docker publishes on this host.
+#
+# Docker DNATs published ports before the INPUT chain, so firewalld (role
+# firewall_hardened) never sees them. This role drops unwanted packets in its own
+# nftables table, in a prerouting chain that runs before Docker's DNAT. A table of
+# its own survives Docker restarts and firewalld reloads.
+#
+# Set in host_vars. Every port that is not listed stays as it is.
+#   - port: 8095                    # host port, as published (required)
+#     name: "What listens here"     # required
+#     sources: ["10.37.70.24"]      # IPv4 addresses or CIDRs that may connect (required)
+#     protocol: tcp                 # default tcp
+# IPv6 is always dropped for a listed port, and so are connections from the host
+# itself to one of its own addresses other than 127.0.0.1.
+docker_port_guard_rules: []

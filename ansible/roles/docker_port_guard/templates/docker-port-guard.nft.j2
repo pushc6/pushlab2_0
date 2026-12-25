@@ -1,0 +1,15 @@
+# Managed by Ansible (role: docker_port_guard). Do not edit on the host.
+# The first two lines make loading this file replace the table in one transaction.
+table inet docker_port_guard
+delete table inet docker_port_guard
+table inet docker_port_guard {
+    chain prerouting {
+        # raw (-300) runs before Docker's DNAT (-100), so the port is still the host port.
+        type filter hook prerouting priority raw; policy accept;
+{% for rule in docker_port_guard_rules %}
+        # {{ rule.name }}
+        fib daddr type local {{ rule.protocol | default('tcp') }} dport {{ rule.port }} ip saddr != { {{ rule.sources | join(', ') }} } counter drop
+        fib daddr type local meta nfproto ipv6 {{ rule.protocol | default('tcp') }} dport {{ rule.port }} iif != lo counter drop
+{% endfor %}
+    }
+}
