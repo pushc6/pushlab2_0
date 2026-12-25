@@ -1,0 +1,42 @@
+---
+- name: Check docker_port_guard_rules
+  ansible.builtin.assert:
+    that:
+      - item.port is defined
+      - item.name is defined
+      - item.sources | default([]) | length > 0
+    fail_msg: "Each rule needs port, name and at least one source: {{ item }}"
+    quiet: true
+  loop: "{{ docker_port_guard_rules }}"
+  loop_control:
+    label: "{{ item.name | default(item) }}"
+
+- name: Render the nftables table
+  ansible.builtin.template:
+    src: docker-port-guard.nft.j2
+    dest: /etc/docker-port-guard.nft
+    owner: root
+    group: root
+    mode: "0644"
+    validate: "nft -c -f %s"
+  notify: Load docker port guard
+
+- name: Install the unit that loads the table at boot, before Docker
+  ansible.builtin.template:
+    src: docker-port-guard.service.j2
+    dest: /etc/systemd/system/docker-port-guard.service
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Load docker port guard
+
+- name: Enable the unit
+  ansible.builtin.systemd:
+    name: docker-port-guard
+    enabled: true
+    state: started
+    daemon_reload: true
+  when: not ansible_check_mode # a first dry run has no unit yet
+
+- name: Apply changes now
+  ansible.builtin.meta: flush_handlers

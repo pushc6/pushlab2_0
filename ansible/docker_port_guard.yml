@@ -1,0 +1,14 @@
+---
+# Limit who may reach selected Docker-published ports. firewalld cannot do that:
+# Docker's DNAT comes first (docs/architecture/findings.md, A1). Rules are in
+# host_vars: docker_port_guard_rules. Only an nftables table of the role's own is
+# touched; nothing restarts.
+#
+#   ansible-playbook -i inventories/manual docker_port_guard.yml
+#   add --check --diff for a dry run.
+- name: Limit access to Docker-published ports
+  hosts: docker_internal
+  become: true
+  roles:
+    - docker_port_guard
+  tags: [docker, firewall, security]

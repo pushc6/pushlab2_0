@@ -1,0 +1,9 @@
+---
+# The unit has no ExecStop: nft swaps the table in one transaction, so the ports are
+# never open in between.
+- name: Load docker port guard
+  ansible.builtin.systemd:
+    name: docker-port-guard
+    state: restarted
+    daemon_reload: true
+  when: not ansible_check_mode

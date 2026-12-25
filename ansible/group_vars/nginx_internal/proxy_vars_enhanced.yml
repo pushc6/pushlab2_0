@@ -263,6 +263,21 @@ oauth2_services:
     category: "logs"
     health_check: "/health"
 
+  # OSINT suite (docker-internal :8095, docker-stacks docker-internal/osint). It takes
+  # the user from X-Email, which this vhost sets, and has no login of its own: keep the
+  # group gate. Only this proxy may reach :8095 (docker_port_guard_rules).
+  - name: "osint"
+    domain: "osint.push-lab.com"
+    backend_host: "10.37.70.25"
+    backend_port: "8095"
+    auth_type: "groups"
+    proxy_mode: "oauth2"
+    required_groups:
+      - "osint"
+    ssl_domain: "push-lab.com"
+    description: "OSINT suite"
+    category: "security"
+
   - name: "synology"
     domain: "synology.push-lab.com"
     backend_host: "10.37.20.4"
