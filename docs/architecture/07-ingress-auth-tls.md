@@ -120,7 +120,7 @@ Every entry declares its own `proxy_mode`. Whether a vhost is SSO-gated depends 
 
 | Gate | Hostname → upstream |
 |---|---|
-| **Keycloak SSO** (`auth_request` → oauth2-proxy) | sonarr → .7:8989 · radarr → .7:7878 · lidarr → .7:8686 · code → .7:8443 · dozzle → .7:9999 (groups admin, devops) · sab → .7:8085 · zigbee → 10.37.50.12:8080 · zwave → 10.37.50.12:8091 |
+| **Keycloak SSO** (`auth_request` → oauth2-proxy) | sonarr → .7:8989 · radarr → .7:7878 · lidarr → .7:8686 · code → .7:8443 · dozzle → .7:9999 (groups admin, devops) · osint → .25:8095 (group osint) · sab → .7:8085 · zigbee → 10.37.50.12:8080 · zwave → 10.37.50.12:8091 |
 | **none at the proxy** (app auth) | dashboard → .7:3002 · grafana → .25:3002 · semaphore → .25:3004 · komodo → .25:9120 (`client_max_body_size 100M`) · switchboard → .25:8081 (Bifrost; per-vhost `proxy_timeout: 600s`) · tracearr → .25:3005 · medianotifier → .7:8088 · git → 10.37.80.4:3000 (+ `/v2/` registry, unlimited body) · truenas → .22:80 · synology → 10.37.20.4:5000 · zero → .25:3000 (`direct`) · digx → .25:2283 (`raw`) |
 | apex landing (`static_root`) | push-lab.com, ryanpampush.com, rangernet.dev → caddy .25:8180 |
 | default servers | `_` :80 → https redirect; `_` :443 → blank page (`default-443.conf`) |
@@ -128,6 +128,8 @@ Every entry declares its own `proxy_mode`. Whether a vhost is SSO-gated depends 
 | streams | :2222 → gitea:2222 (`enhanced_proxy_nginx_stream_forwards`) · :8883 → mosquitto .25:1883 (`deploy_mqtt_proxy.yml`) |
 
 > **Trap:** `enhanced_proxy_nginx` adds a `/health` → "OK" stub to every vhost that uses the unified template, which hides an app's own `/health`. The shared oauth2 snippets (`oauth2-locations.conf`, `oauth2-logout.conf`) are deleted only when **no** service in the whole list uses oauth2, so a filtered or `-e proxy_mode=traditional` run no longer breaks the gated vhosts. Still: don't pass `-e proxy_mode=…`; set the mode per service.
+
+> **osint trusts the proxy:** the app has no login of its own and takes the user from the `X-Email` header that this vhost sets after SSO. So keep the group gate, and keep port 8095 closed to everything except nginx-internal (`docker_port_guard`, see [security](09-observability-security.md#security-controls)). Group membership is read at login: after adding somebody to the group, they have to sign out and in again, or they keep getting 403.
 
 ## Identity
 
