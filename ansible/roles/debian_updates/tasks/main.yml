@@ -52,6 +52,19 @@
         selection: hold
       loop: "{{ debian_updates_deferred_installed }}"
 
+# Must run before the upgrade: a new kernel generates its initramfs during apt.
+# dpkg-divert (not deletion) keeps the hook out across package upgrades.
+- name: Divert unwanted initramfs hooks
+  community.general.dpkg_divert:
+    path: "/usr/share/initramfs-tools/hooks/{{ item }}"
+    divert: "/usr/share/initramfs-tools/{{ item }}.disabled"
+    rename: true
+  loop: "{{ debian_updates_initramfs_diverted_hooks }}"
+  notify: Rebuild initramfs
+
+- name: Rebuild initramfs before upgrading if hooks changed
+  ansible.builtin.meta: flush_handlers
+
 - name: Update all packages
   ansible.builtin.apt:
     upgrade: "{{ debian_updates_apt_upgrade_type }}"

@@ -38,6 +38,16 @@ docker_daemon_extra_options:
   tlskey: "/etc/docker/certs/server-key.pem"
 
 # =============================================================================
+# System updates
+# =============================================================================
+# /boot is only 470 MB. This hook (nvidia-kernel-common) adds the NVIDIA driver
+# and GSP firmware, growing each initrd from 75 MB to 224 MB; that filled /boot
+# and broke the 6.8.0-163 kernel install on 2026-12-29. The root disk does not
+# need the GPU driver, which loads later in boot.
+debian_updates_initramfs_diverted_hooks:
+  - framebuffer-nvidia
+
+# =============================================================================
 # CrowdSec Configuration
 # =============================================================================
 crowdsec_enabled: true
