@@ -23,3 +23,8 @@ debian_updates_reboot_delay_minutes: 15
 debian_updates_deferred_packages: []
 debian_updates_deferred_delay_seconds: 120
 debian_updates_deferred_unit: debian-updates-deferred
+
+# Hooks in /usr/share/initramfs-tools/hooks to disable with dpkg-divert, to keep
+# large files out of the initramfs on hosts with a small /boot. Removing an entry
+# does not undo it: run `dpkg-divert --local --rename --remove <hook path>`.
+debian_updates_initramfs_diverted_hooks: []
