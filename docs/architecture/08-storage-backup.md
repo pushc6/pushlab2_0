@@ -61,7 +61,7 @@ flowchart LR
 | **san** | `/srv/docker/san/<stack>` | Non-DB app data that should survive host loss (Grafana, InfluxDB, VictoriaLogs) | NFS root_squash. Container must run as **uid 1006** (`dockeruser`); copy files as dockeruser, never root |
 | **local** | `/srv/docker/<stack>` (LV) | Databases, root-running containers, hot paths | Backed up by Veeam with the VM |
 | **git** | in `docker-stacks` | Static config (Caddyfile, prometheus.yml, oauth2-proxy.cfg) | No secrets |
-| named volumes | Docker | Postgres/Mongo for komodo, tracearr, cargame, wolfbawt, keycloak | local disk |
+| named volumes | Docker | Postgres/Mongo for komodo, tracearr, cargame, wolfbawt, osint, keycloak | local disk |
 
 On the docker host, data is under `/opt/dockerconfigs/<stack>`, `/opt/dockerimages` and `/opt/plex-config` (local), plus `/downloads` (246 GB NVMe datastore) and `/transcode` (98 GB).
 
@@ -81,6 +81,7 @@ See [physical](02-physical.md#esxi-datastores).
 | Gitea | pre-upgrade dump (role `gitea`) | `/var/backups` on gitea | + Veeam |
 | Technitium | manual snapshots | `/var/backups/technitium-*` on ns02 | Zone data also replicated ns01 → ns02 |
 | cargame DB | sidecar pg_dump nightly 03:15, keep 14 d | named volume | — |
+| osint (DB, evidence, extra plugins) | the app's own worker, daily 03:00 UTC, keeps 14 (Settings → Backups) | san `/srv/docker/san/osint` | Case data is **not encrypted**. API keys and proxy logins are left out unless a backup passphrase is set. Restore: README of `rangernet/osint` |
 | Game saves | AMP backups | linuxgameserver `/backups` (393 GB) | — |
 | Media | — | TrueNAS only | TODO(owner): snapshot/replication policy |
 | docker-stacks config | Git | Gitea | Secrets in Komodo env/`.env` are not in Git |

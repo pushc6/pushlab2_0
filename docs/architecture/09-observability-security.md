@@ -95,6 +95,7 @@ flowchart TB
 | Perimeter | OPNsense VLAN rules, NAT | `group_vars/opnsense/vars.yml` (partial); the rest is in the UI |
 | Edge IPS | CrowdSec agents + nftables bouncers on nginx-dmz, nginx-internal, docker and rangernet-vps; LAPI on `crowdsec` | role `crowdsec`, host_vars `crowdsec_enabled` |
 | Host firewall | firewalld via `firewall_hardened` (allowlists, trusted VLANs, strict mode on VPS) | role defaults + host_vars |
+| Docker-published ports | role `docker_port_guard`: own nftables table `inet docker_port_guard`, hook prerouting at raw priority, so it filters **before** Docker's DNAT, which firewalld cannot do. Now: docker-internal :8095 (osint) only from nginx-internal. Unit `docker-port-guard` | host_vars `docker_port_guard_rules`; `ansible/docker_port_guard.yml` (part of `site.yml`) |
 | Identity | Keycloak realm `prod`, oauth2-proxy gate on internal admin apps | see [ingress](07-ingress-auth-tls.md) |
 | Remote access | WireGuard (VLAN 90), Tailscale ACL tags | OPNsense / Tailscale admin |
 | Secrets | Semaphore env, Komodo stack env, `.env` files on hosts, gitignored local files | **Not vaulted.** Some inline secrets are committed in docker-stacks (see findings) |

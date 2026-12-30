@@ -45,7 +45,7 @@ One card per machine. vCPU and RAM numbers are what the guest sees (live). **Man
 - **Role:** platform host: Komodo Core, Semaphore, Grafana, VictoriaMetrics/Logs, Alloy, InfluxDB, Mosquitto, oauth2-proxy, Immich, NUT/PeaNUT, Caddy landing pages, tracearr, cargame, wolfbawt. About 29 containers.
 - **Mounts:** `/srv/docker/san` (TrueNAS `/mnt/tank/DockerInternal`, root_squash) and `/var/digx` (Synology).
 - **Tailscale:** subnet router for 10.37.70.24/32 (`tag:komodo-core`).
-- **Ansible:** common, `nfs_client`, firewall, tailscale, updates (**always last**: it hosts Semaphore), komodo_periphery.
+- **Ansible:** common, `nfs_client`, `docker_port_guard`, firewall, tailscale, updates (**always last**: it hosts Semaphore), komodo_periphery.
 - **Notes:** two default routes, `systemd-resolved` failed, firewalld zone has no interfaces. A planned move to VLAN 80 (10.37.80.6) is in `docs/migration-plan-docker-internal-vlan80.md` (not executed).
 
 ### docker-secure (ns01) — 10.37.10.2 mgmt / 10.37.20.2 admin

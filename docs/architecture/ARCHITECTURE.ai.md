@@ -117,7 +117,7 @@ Ansible roles (site.yml):
 - **all:** `system_users`, `network_interfaces`, `firewall_hardened`, `tailscale`*, `crowdsec`* (*only where enabled), updates (`update_all.yml`: crowdsec and ns02 first, docker-internal **last**)
 - **docker_hosts:** `docker`
 - **dockerhost:** `docker_daemon`
-- **docker_internal:** `nfs_client`
+- **docker_internal:** `nfs_client`, `docker_port_guard` (nftables filter for Docker-published ports; `docker_port_guard.yml`)
 - **gitea:** `mount_data_disk`, `system_hostname`, `gitea`
 - **ns02:** `technitium`
 - **Periphery hosts:** `komodo_periphery` (`komodo-periphery.yml`)
@@ -149,6 +149,7 @@ Pinning: `image:tag@sha256` (Renovate). Ports are host ports. Storage tiers: `sa
 | immich | :2283 → digx.push-lab.com; library on NFS `10.37.20.4:/volume1/digx` → `/var/digx` |
 | peanut | PeaNUT :8080 + nut-upsd :3493 → Influx bucket SensorData |
 | apps | tracearr :3005 (+timescale, redis) → tracearr.push-lab.com; cargame :3000 → cargame-dev / zero.push-lab.com (+postgres, nightly backup); wolfbawt web :8000 + postgres **:5432 on 0.0.0.0** → wolfbawt.push-lab.com |
+| osint | OSINT suite: api **:8095 (bound to 10.37.70.25; `docker_port_guard` lets only nginx-internal in)**, worker, postgres 18, redis 8 → osint.push-lab.com (nginx-internal, SSO group `osint`). Repo + images `rangernet/osint` (`osint-app`, `osint-tools`: always update both from the same commit). No login of its own: trusts `X-Email` from the vhost. Named volumes; own backups daily 03:00 UTC, keep 14, case data unencrypted, on san `/srv/docker/san/osint` |
 | misc | caddy :8180 (landing pages for push-lab.com, ryanpampush.com, rangernet.dev); csadmin (crowdsec-api-manager) :5000; dozzle :9999; renovate (run-once, hourly Komodo procedure `renovate-nightly`) |
 | not deployed | komodo-apprise-alerter, prusabawt |
 
@@ -188,7 +189,7 @@ Ingress chains:
   - Retired 2026-12-12: sso.push-lab.com.
 - **Internal:** client on VLAN 20 → split-DNS → **nginx-internal 10.37.70.24** :443.
   - SSO gate (`proxy_mode: oauth2` + `auth_type` ≠ `none`): nginx `auth_request` → oauth2-proxy .25:4180 → Keycloak realm `prod` (group-gated, e.g. dozzle, logs `admin,devops`). Groups = Keycloak **groups**, delivered by the `groups` **Group Membership** mapper (full path off) in client `oauth2-proxy`'s dedicated scope (set 2026-12-12; it was a User Realm Role mapper, so every group gate 403'd). Session also carries roles as `role:<name>` / `role:<client>:<name>`. Debug a 403: oauth2-proxy log line `[AuthSuccess] … groups:[…]`.
-  - SSO-gated vhosts: sonarr, radarr, lidarr, code, dozzle, logs, sab, zigbee, zwave.
+  - SSO-gated vhosts: sonarr, radarr, lidarr, code, dozzle, logs, osint (group `osint`), sab, zigbee, zwave.
   - Not gated at the proxy: dashboard, truenas, grafana (own OAuth), semaphore, komodo (100M body), switchboard, tracearr, synology, medianotifier, git (`oauth2` + `auth_type: none`; `/v2/` registry), digx [raw], zero [direct]; apex domains [static_root]; `_` :443 blank page.
   - Retired: aap, esxi, vsphere (2026-11-15); readarr, prusabawt, scrypted (2026-12-12).
   - Also git SSH stream :2222 → 10.37.80.4:2222 (`enhanced_proxy_nginx_stream_forwards`), and MQTTS :8883 → .25:1883.
@@ -216,6 +217,7 @@ Backups:
 - Veeam B&R (10.37.70.21) with agents (Veeam ports opened globally by `group_vars/all/main.yml`). Synology `/volume1/Backup` is exported to .7 and .11.
 - Terraform state on Backblaze B2 (S3 API), bucket `pushlabterraformstate`, keys `prod/` and `lab/`, **no locking**. Gitea release snapshots per apply.
 - cargame nightly pg dump (03:15, 14d). Gitea pre-upgrade dump to `/var/backups`.
+- osint: own worker, daily 03:00 UTC, keep 14, to san `/srv/docker/san/osint` (DB, evidence, extra plugins; case data unencrypted).
 
 ## 8. Automation / GitOps
 **IaC pipeline** (`.gitea/workflows/orchestrate-push.yaml`, push to `main`, concurrency "production"):
@@ -279,6 +281,7 @@ Pipeline details:
 7. **Docker bypasses firewalld:**
    - A published port is reachable from the whole L2/L3 path that OPNsense allows.
    - Bind sensitive ports to 127.0.0.1 or a specific IP.
+   - To limit who may reach a published port, add it to `docker_port_guard_rules` (host_vars; role `docker_port_guard`, only on docker_internal). It drops in nftables prerouting at raw priority, before Docker's DNAT. The first rule protects osint :8095: whoever reaches that port can claim to be any user, so never remove it while the port is published.
 8. **Firewall and gitea roles refuse to run from a laptop.** Run them through Semaphore.
 9. **docker-stacks rules:**
    - Never put `=` inside `${}` default values.
@@ -303,6 +306,7 @@ Pipeline details:
 | Add/rename host IP, DNS record | Technitium on ns01 (UI :5380 or API; ns02 follows by AXFR for `localdomain`). Keep `ansible/group_vars/all/hosts_registry.yml` in step by hand: technitium.yml does **not** apply it |
 | New VM | `terraform/envs/prod/prod.tfvars` (+ module `terraform/modules/vm`) → PR to main |
 | Host firewall | `ansible/inventories/*/host_vars/<host>.yml` (`firewall_hardened_*`) via Semaphore |
+| Who may reach a Docker-published port | host_vars `docker_port_guard_rules` → `docker_port_guard.yml` (docker_internal) |
 | OPNsense rule/alias | `ansible/group_vars/opnsense/vars.yml` → `opnsense.yml` |
 | Internal vhost | `ansible/group_vars/nginx_internal/proxy_vars_enhanced.yml` → `deploy_proxy_enhanced.yml -e target_group=nginx_internal` |
 | DMZ vhost | `ansible/group_vars/nginxdmz/proxy_vars_enhanced.yml` → `deploy_proxy_enhanced.yml -e target_group=nginxdmz` |

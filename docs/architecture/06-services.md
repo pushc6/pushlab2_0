@@ -30,7 +30,7 @@ flowchart LR
     mq["Mosquitto :1883"]
     obs["Grafana · VictoriaMetrics<br/>VictoriaLogs · Alloy · InfluxDB"]
     imm["Immich :2283"]
-    apps["tracearr · cargame · wolfbawt<br/>caddy · PeaNUT/NUT · csadmin"]
+    apps["tracearr · cargame · wolfbawt · osint<br/>caddy · PeaNUT/NUT · csadmin"]
     ren["Renovate (hourly job)"]
   end
   subgraph DS["docker-secure"]
@@ -109,6 +109,7 @@ flowchart LR
 | immich | server + ML 3.3.4, redis, vectorchord postgres | 2283 | local + `/var/digx` (Synology) | digx.push-lab.com |
 | peanut | PeaNUT 6.1.2 + nut-upsd 2.8.3 | 8080, 3493 | local | — |
 | tracearr | 3.1.1 + timescaledb + redis | 3005 | named volumes | tracearr.push-lab.com |
+| osint | OSINT suite (own app: api + worker) + postgres 18 + redis 8 | 8095 on 10.37.70.25 only, filtered by `docker_port_guard` | named volumes; backups on san | osint.push-lab.com (SSO, group `osint`) |
 | cargame | app + postgres 18 + nightly backup | 3000 | named volumes | cargame-dev.push-lab.com (DMZ), zero.push-lab.com |
 | wolfbawt | bot + web + postgres 18 | 8000, **5432** | named volume | wolfbawt.push-lab.com (DMZ) |
 | caddy | 2.11.7 (HTTP only) | 8180 | git | push-lab.com, ryanpampush.com, rangernet.dev apex |
